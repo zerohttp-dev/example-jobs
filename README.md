@@ -1,6 +1,7 @@
 # zerohttp-example-jobs
 
 [![CI](https://github.com/zerohttp-dev/example-jobs/actions/workflows/test.yaml/badge.svg)](https://github.com/zerohttp-dev/example-jobs/actions/workflows/test.yaml)
+[![Coverage Status](https://coveralls.io/repos/github/zerohttp-dev/example-jobs/badge.svg?branch=master)](https://coveralls.io/github/zerohttp-dev/example-jobs?branch=master)
 
 A simulated pipeline runner built with [zerohttp](https://github.com/zerohttp-dev/zerohttp). It demonstrates the [`sse/redis`](https://github.com/zerohttp-dev/contrib) module: Redis Streams as the job event log, SSE replay after `Last-Event-ID`, and Pub/Sub fan-out across replicas.
 
