@@ -28,9 +28,6 @@ jobs:
           go-version: ${{ matrix.go-version }}
           check-latest: true
 
-      - name: Set up workspace
-        uses: ./.github/actions/setup-workspace
-
       - name: Run Tests
         run: go run gotest.tools/gotestsum@v1.13.0 -f testname -- ./... -race -count=1 -coverprofile=coverage.txt -covermode=atomic -shuffle=on
 
@@ -56,9 +53,6 @@ jobs:
     steps:
       - name: Fetch Repository
         uses: actions/checkout@v7
-
-      - name: Set up workspace
-        uses: ./.github/actions/setup-workspace
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
