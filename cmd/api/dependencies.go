@@ -4,8 +4,9 @@ import (
 	"context"
 	"errors"
 	"log"
+	"time"
 
-	zctracer "go.zerohttp.dev/contrib/middleware/tracer/otel/v2"
+	zcotlp "go.zerohttp.dev/contrib/middleware/tracer/otel/otlp/v2"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
 
 	"go.zerohttp.dev/example-jobs/internal/api"
@@ -54,17 +55,20 @@ func newDependencies(ctx context.Context, cfg config.Config) (api.Options, func(
 	closers = append(closers, jobService.Close)
 
 	if cfg.Tracer.Enabled {
-		tracerImpl, shutdown, err := zctracer.NewGRPCDefault(
-			ctx, cfg.Tracer.ServiceName, cfg.Tracer.Endpoint, cfg.Tracer.Insecure,
-		)
+		tracerImpl, shutdown, err := zcotlp.NewGRPC(ctx, zcotlp.Config{
+			ServiceName: cfg.Tracer.ServiceName,
+			Endpoint:    cfg.Tracer.Endpoint,
+			Insecure:    cfg.Tracer.Insecure,
+		})
 		if err != nil {
 			_ = closeAll()
 			return api.Options{}, nil, err
 		}
 		opts.Tracer = tracerImpl
 		closers = append(closers, func() error {
-			shutdown()
-			return nil
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			return shutdown(shutdownCtx)
 		})
 	}
 

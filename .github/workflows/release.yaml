@@ -49,9 +49,6 @@ jobs:
             exit 1
           fi
 
-      - name: Set up workspace
-        uses: ./.github/actions/setup-workspace
-
       - name: Run Tests
         run: go run gotest.tools/gotestsum@v1.13.0 -f testname -- ./... -race -count=1 -shuffle=on
 
