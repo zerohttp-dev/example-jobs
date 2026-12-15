@@ -75,7 +75,7 @@
         name.textContent = job.name;
         const meta = document.createElement("div");
         meta.className = "job-meta";
-        const progress = job.status === "running" ? ` · ${job.currentStep}/${job.steps}` : "";
+        const progress = job.status === "running" ? ` · ${job.current_step}/${job.steps}` : "";
         meta.textContent = job.id + progress;
         left.append(name, meta);
 
@@ -152,7 +152,7 @@
       steps: Number($("steps").value || 5),
     };
     const failAt = Number($("failAt").value || 0);
-    if (failAt > 0) payload.failAt = failAt;
+    if (failAt > 0) payload.fail_at = failAt;
 
     try {
       const body = await api("/api/jobs", {
@@ -161,7 +161,7 @@
         body: JSON.stringify(payload),
       });
       await loadJobs();
-      selectJob(body.data.id);
+      selectJob(body.id);
     } catch (err) {
       errorEl.textContent = err.message;
     }

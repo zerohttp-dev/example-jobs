@@ -14,12 +14,14 @@ import (
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
 
 	"go.zerohttp.dev/example-jobs/internal/api"
+	"go.zerohttp.dev/example-jobs/internal/api/handlers"
 	"go.zerohttp.dev/example-jobs/internal/config"
 	"go.zerohttp.dev/example-jobs/internal/jobs"
+	"go.zerohttp.dev/example-jobs/internal/models"
 	"go.zerohttp.dev/example-jobs/internal/store"
 )
 
-// fakeJobs is an in-memory api.Jobs for handler tests.
+// fakeJobs is an in-memory handlers.Jobs for handler tests.
 type fakeJobs struct {
 	mu   sync.Mutex
 	jobs map[string]store.Job
@@ -94,7 +96,7 @@ func testConfig() config.Config {
 	return cfg
 }
 
-func newServer(t *testing.T, cfg config.Config, jobService api.Jobs) http.Handler {
+func newServer(t *testing.T, cfg config.Config, jobService handlers.Jobs) http.Handler {
 	t.Helper()
 	h, err := api.New(cfg, api.Options{Jobs: jobService})
 	if err != nil {
@@ -125,14 +127,12 @@ func TestJobLifecycle(t *testing.T) {
 		t.Fatalf("create status = %d, body = %s", w.Code, w.Body.String())
 	}
 
-	var created struct {
-		Data api.Job `json:"data"`
-	}
+	var created models.JobResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
 		t.Fatalf("decode create: %v", err)
 	}
-	if created.Data.ID == "" || created.Data.Name != "first" || created.Data.Steps != 3 {
-		t.Fatalf("created = %+v", created.Data)
+	if created.ID == "" || created.Name != "first" || created.Steps != 3 {
+		t.Fatalf("created = %+v", created)
 	}
 
 	w = serve(t, h, http.MethodGet, "/api/jobs", nil)
@@ -140,21 +140,21 @@ func TestJobLifecycle(t *testing.T) {
 		t.Fatalf("list status = %d", w.Code)
 	}
 	var list struct {
-		Jobs []api.Job `json:"jobs"`
+		Jobs []models.JobResponse `json:"jobs"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil {
 		t.Fatalf("decode list: %v", err)
 	}
-	if len(list.Jobs) != 1 || list.Jobs[0].ID != created.Data.ID {
+	if len(list.Jobs) != 1 || list.Jobs[0].ID != created.ID {
 		t.Errorf("list = %+v", list.Jobs)
 	}
 
-	w = serve(t, h, http.MethodGet, "/api/jobs/"+created.Data.ID, nil)
+	w = serve(t, h, http.MethodGet, "/api/jobs/"+created.ID, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("get status = %d", w.Code)
 	}
 
-	w = serve(t, h, http.MethodPost, "/api/jobs/"+created.Data.ID+"/cancel", nil)
+	w = serve(t, h, http.MethodPost, "/api/jobs/"+created.ID+"/cancel", nil)
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("cancel status = %d, body = %s", w.Code, w.Body.String())
 	}
@@ -167,9 +167,9 @@ func TestJobErrors(t *testing.T) {
 		t.Errorf("missing job status = %d, want 404", w.Code)
 	}
 	if w := serve(t, h, http.MethodPost, "/api/jobs", map[string]any{
-		"name": "invalid", "steps": 2, "failAt": 3,
+		"name": "invalid", "steps": 2, "fail_at": 3,
 	}); w.Code != http.StatusBadRequest {
-		t.Errorf("invalid failAt status = %d, want 400", w.Code)
+		t.Errorf("invalid fail_at status = %d, want 400", w.Code)
 	}
 	if w := serve(t, h, http.MethodPost, "/api/jobs", map[string]any{"name": ""}); w.Code != http.StatusUnprocessableEntity {
 		t.Errorf("empty name status = %d, want 422", w.Code)
@@ -183,15 +183,13 @@ func TestCancelFinishedJob(t *testing.T) {
 	fake := newFakeJobs()
 	h := newServer(t, testConfig(), fake)
 	w := serve(t, h, http.MethodPost, "/api/jobs", map[string]any{"name": "done", "steps": 1})
-	var created struct {
-		Data api.Job `json:"data"`
-	}
+	var created models.JobResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
 		t.Fatalf("decode create: %v", err)
 	}
 
 	fake.mu.Lock()
-	job := fake.jobs[created.Data.ID]
+	job := fake.jobs[created.ID]
 	job.Status = store.StatusSucceeded
 	fake.jobs[job.ID] = job
 	fake.mu.Unlock()

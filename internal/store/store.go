@@ -39,11 +39,11 @@ type Job struct {
 	Name        string     `json:"name"`
 	Status      Status     `json:"status"`
 	Steps       int        `json:"steps"`
-	CurrentStep int        `json:"currentStep"`
+	CurrentStep int        `json:"current_step"`
 	Error       string     `json:"error,omitempty"`
-	CreatedAt   time.Time  `json:"createdAt"`
-	StartedAt   *time.Time `json:"startedAt,omitempty"`
-	FinishedAt  *time.Time `json:"finishedAt,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	StartedAt   *time.Time `json:"started_at,omitempty"`
+	FinishedAt  *time.Time `json:"finished_at,omitempty"`
 }
 
 const (

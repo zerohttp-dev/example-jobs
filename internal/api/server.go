@@ -17,13 +17,14 @@ import (
 	"go.zerohttp.dev/zerohttp/v2/pprof"
 	"go.zerohttp.dev/zerohttp/v2/trace"
 
+	"go.zerohttp.dev/example-jobs/internal/api/handlers"
 	"go.zerohttp.dev/example-jobs/internal/config"
 )
 
 // Options supplies dependencies. Jobs is required; it owns the Redis client,
 // broadcaster, and workers used by the handlers.
 type Options struct {
-	Jobs Jobs
+	Jobs handlers.Jobs
 
 	// MetricsRegistry, when set, is shared with the jobs broadcaster so its
 	// counters and gauges appear alongside the application metrics.
@@ -68,7 +69,7 @@ func New(cfg config.Config, opts Options) (*zh.Server, error) {
 	// API are small; 1 MiB is the middleware default.
 	app.Use(requestbodysize.New(requestbodysize.DefaultConfig()))
 
-	h := &Handler{Jobs: opts.Jobs}
+	h := handlers.NewJobHandler(opts.Jobs)
 	h.RegisterRoutes(app)
 
 	// Kubernetes-style probes. Readiness pings Redis so a rolling deploy does
@@ -108,7 +109,7 @@ func New(cfg config.Config, opts Options) (*zh.Server, error) {
 		}
 	}
 
-	doc, err := openapi.Collect(app, openapi.Config{
+	_, err := openapi.Collect(app, openapi.Config{
 		Info: openapi.Info{
 			Title:       config.AppName,
 			Description: "Simulated pipeline jobs with live SSE logs, replay, and Redis Pub/Sub fan-out.",
@@ -120,11 +121,11 @@ func New(cfg config.Config, opts Options) (*zh.Server, error) {
 				Description: "Create, inspect, cancel, and stream simulated pipeline jobs.",
 			},
 		},
+		ServeDocument: true,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("collect openapi: %w", err)
 	}
-	app.GET("/api/openapi.json", doc.Handler())
 
 	// Registered after OpenAPI collection: SSE and HTML routes do not belong in
 	// the generated document.

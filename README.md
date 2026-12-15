@@ -97,7 +97,7 @@ You can also stream through Caddy on port 8080 and run `docker compose stop app1
 | --- | --- | --- |
 | GET | `/` | Embedded job dashboard |
 | GET | `/api/jobs` | List jobs (`?limit=1..100`) |
-| POST | `/api/jobs` | Start a job (`name`, optional `steps`, optional `failAt`) |
+| POST | `/api/jobs` | Start a job (`name`, optional `steps`, optional `fail_at`) |
 | GET | `/api/jobs/{id}` | Get a job |
 | POST | `/api/jobs/{id}/cancel` | Request cancellation |
 | GET | `/api/jobs/{id}/events` | SSE event stream |
