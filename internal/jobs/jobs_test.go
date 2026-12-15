@@ -3,6 +3,8 @@ package jobs
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -182,3 +184,156 @@ func TestList(t *testing.T) {
 		t.Fatalf("job %s not found in list %+v", job.ID, list)
 	}
 }
+
+func TestReport(t *testing.T) {
+	var got error
+	svc := &Service{cfg: Config{OnError: func(err error) { got = err }}}
+
+	svc.report(nil)
+	if got != nil {
+		t.Fatalf("report(nil) called OnError with %v", got)
+	}
+
+	boom := errors.New("redis unavailable")
+	svc.report(boom)
+	if !errors.Is(got, boom) {
+		t.Fatalf("OnError got %v, want %v", got, boom)
+	}
+}
+
+func TestNewFailsWhenRedisIsUnavailable(t *testing.T) {
+	mr := miniredis.RunT(t)
+	addr := mr.Addr()
+	mr.Close()
+
+	_, err := New(context.Background(), Config{RedisAddr: addr})
+	if err == nil {
+		t.Fatal("New succeeded with Redis stopped")
+	}
+}
+
+func TestStreamMissingJob(t *testing.T) {
+	svc := newTestService(t, 0)
+
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/jobs/job_missing/events", nil)
+	err := svc.Stream(httptest.NewRecorder(), req, "job_missing")
+	if !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("Stream error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestEmitReportsMarshalError(t *testing.T) {
+	var got error
+	svc := &Service{cfg: Config{OnError: func(err error) { got = err }}}
+
+	svc.emit("job_1", "log", make(chan int))
+	if got == nil {
+		t.Fatal("emit did not report the marshal failure")
+	}
+}
+
+func TestServiceStoreErrors(t *testing.T) {
+	boom := errors.New("redis unavailable")
+	ctx := context.Background()
+
+	t.Run("create", func(t *testing.T) {
+		svc := &Service{store: failingStore{createErr: boom}, ctx: ctx}
+		if _, err := svc.Create(ctx, "job", 1, 0); !errors.Is(err, boom) {
+			t.Fatalf("Create error = %v, want %v", err, boom)
+		}
+	})
+
+	t.Run("cancel lookup", func(t *testing.T) {
+		svc := &Service{store: failingStore{jobErr: boom}, ctx: ctx}
+		if _, err := svc.Cancel(ctx, "job_1"); !errors.Is(err, boom) {
+			t.Fatalf("Cancel error = %v, want %v", err, boom)
+		}
+	})
+
+	t.Run("cancel request", func(t *testing.T) {
+		svc := &Service{store: failingStore{requestCancelErr: boom}, ctx: ctx}
+		if _, err := svc.Cancel(ctx, "job_1"); !errors.Is(err, boom) {
+			t.Fatalf("Cancel error = %v, want %v", err, boom)
+		}
+	})
+
+	t.Run("save", func(t *testing.T) {
+		var got error
+		svc := &Service{
+			store: failingStore{saveErr: boom},
+			ctx:   ctx,
+			cfg:   Config{OnError: func(err error) { got = err }},
+		}
+		svc.save(&store.Job{ID: "job_1"})
+		if !errors.Is(got, boom) {
+			t.Fatalf("OnError got %v, want %v", got, boom)
+		}
+	})
+
+	t.Run("wait", func(t *testing.T) {
+		reported := 0
+		svc := &Service{
+			store: failingStore{cancelCheckErr: boom},
+			ctx:   ctx,
+			cfg:   Config{OnError: func(error) { reported++ }},
+		}
+		if !svc.wait("job_1", 0) {
+			t.Fatal("wait returned false for a zero duration")
+		}
+		if reported != 1 {
+			t.Fatalf("wait reported %d errors, want 1", reported)
+		}
+	})
+
+	t.Run("finish", func(t *testing.T) {
+		svc := newTestService(t, 0)
+		var got []error
+		svc.cfg.OnError = func(err error) { got = append(got, err) }
+		svc.store = failingStore{saveErr: boom, clearErr: boom}
+
+		job := store.Job{ID: store.NewID(), Status: store.StatusRunning}
+		svc.finish(&job, store.StatusFailed, "failed")
+		if len(got) != 2 {
+			t.Fatalf("finish reported %d errors, want 2: %v", len(got), got)
+		}
+		for _, err := range got {
+			if !errors.Is(err, boom) {
+				t.Fatalf("reported error = %v, want %v", err, boom)
+			}
+		}
+	})
+}
+
+// failingStore implements store.Store with configurable failures.
+type failingStore struct {
+	createErr        error
+	saveErr          error
+	jobErr           error
+	listErr          error
+	requestCancelErr error
+	cancelCheckErr   error
+	clearErr         error
+	pingErr          error
+}
+
+func (f failingStore) Ping(context.Context) error { return f.pingErr }
+
+func (f failingStore) CreateJob(context.Context, store.Job) error { return f.createErr }
+
+func (f failingStore) SaveJob(context.Context, store.Job) error { return f.saveErr }
+
+func (f failingStore) JobByID(context.Context, string) (store.Job, error) {
+	return store.Job{}, f.jobErr
+}
+
+func (f failingStore) ListJobs(context.Context, int) ([]store.Job, error) {
+	return nil, f.listErr
+}
+
+func (f failingStore) RequestCancel(context.Context, string) error { return f.requestCancelErr }
+
+func (f failingStore) CancelRequested(context.Context, string) (bool, error) {
+	return false, f.cancelCheckErr
+}
+
+func (f failingStore) ClearCancel(context.Context, string) error { return f.clearErr }

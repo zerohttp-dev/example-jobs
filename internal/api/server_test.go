@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -156,4 +157,35 @@ func TestNewWithMetricsRegistry(t *testing.T) {
 		MetricsRegistry: metrics.NewRegistry(),
 	})
 	zhtest.AssertNoError(t, err)
+}
+
+func TestPprofGeneratedPassword(t *testing.T) {
+	cfg := testConfig()
+	cfg.Pprof.Enabled = true
+	h := newServer(t, cfg, stubJobs{})
+
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/debug/pprof/", nil)
+	req.RemoteAddr = "127.0.0.1:1234"
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	zhtest.AssertEqual(t, http.StatusUnauthorized, rec.Code)
+}
+
+func TestReadinessReportsRedisFailure(t *testing.T) {
+	cfg := testConfig()
+	h := newServer(t, cfg, unavailableJobs{})
+
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/readyz", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	zhtest.AssertEqual(t, http.StatusServiceUnavailable, rec.Code)
+}
+
+// unavailableJobs fails readiness pings.
+type unavailableJobs struct {
+	stubJobs
+}
+
+func (unavailableJobs) Ping(context.Context) error {
+	return errors.New("redis unavailable")
 }
