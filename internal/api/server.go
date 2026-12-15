@@ -40,6 +40,9 @@ func New(cfg config.Config, opts Options) (*zh.Server, error) {
 	if opts.Jobs == nil {
 		return nil, errors.New("api: Jobs is required")
 	}
+	if cfg.Pprof.Enabled && (cfg.Pprof.Username == "") != (cfg.Pprof.Password == "") {
+		return nil, errors.New("api: pprof username and password must be set together")
+	}
 
 	metricsAddr := cfg.Metrics.Addr
 	if metricsAddr == "" {
