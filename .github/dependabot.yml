@@ -5,6 +5,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    open-pull-requests-limit: 10
     groups:
       zerohttp:
         patterns:
@@ -17,7 +18,7 @@ updates:
     groups:
       github-actions:
         patterns:
-          - '*'
+          - "*"
 
   - package-ecosystem: docker
     directory: /
@@ -26,9 +27,14 @@ updates:
     groups:
       docker:
         patterns:
-          - '*'
+          - "*"
 
   - package-ecosystem: pre-commit
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker-compose
     directory: /
     schedule:
       interval: weekly
