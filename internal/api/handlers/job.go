@@ -1,4 +1,4 @@
-package api
+package handlers
 
 import (
 	"context"
@@ -8,7 +8,8 @@ import (
 	zh "go.zerohttp.dev/zerohttp/v2"
 	"go.zerohttp.dev/zerohttp/v2/openapi"
 
-	"go.zerohttp.dev/example-jobs/internal/jobs"
+	jobservice "go.zerohttp.dev/example-jobs/internal/jobs"
+	"go.zerohttp.dev/example-jobs/internal/models"
 	"go.zerohttp.dev/example-jobs/internal/store"
 )
 
@@ -23,13 +24,18 @@ type Jobs interface {
 	Stream(w http.ResponseWriter, r *http.Request, id string) error
 }
 
-// Handler serves the job endpoints.
-type Handler struct {
+// JobHandler serves the job endpoints.
+type JobHandler struct {
 	Jobs Jobs
 }
 
+// NewJobHandler returns a job handler backed by jobs.
+func NewJobHandler(jobs Jobs) *JobHandler {
+	return &JobHandler{Jobs: jobs}
+}
+
 // List returns jobs.
-func (h *Handler) List(w http.ResponseWriter, r *http.Request, req *ListJobsRequest) (*JobListResponse, error) {
+func (h *JobHandler) List(w http.ResponseWriter, r *http.Request, req *models.JobsListRequest) (*models.JobsListResponse, error) {
 	limit := 0
 	if req.Limit != nil {
 		limit = *req.Limit
@@ -40,15 +46,15 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request, req *ListJobsRequ
 		return nil, err
 	}
 
-	out := make([]Job, len(records))
+	out := make([]models.JobResponse, len(records))
 	for i, record := range records {
-		out[i] = toJob(record)
+		out[i] = models.JobFromStore(record).Response()
 	}
-	return &JobListResponse{Jobs: out}, nil
+	return &models.JobsListResponse{Jobs: out}, nil
 }
 
 // Create starts a job.
-func (h *Handler) Create(w http.ResponseWriter, r *http.Request, req *CreateJobRequest) (*DataResponse[Job], error) {
+func (h *JobHandler) Create(w http.ResponseWriter, r *http.Request, req *models.JobCreateRequest) (*models.JobResponse, error) {
 	steps := 5
 	if req.Steps != nil {
 		steps = *req.Steps
@@ -58,18 +64,19 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request, req *CreateJobR
 		failAt = *req.FailAt
 	}
 	if failAt > steps {
-		return nil, zh.NewProblemDetail(http.StatusBadRequest, "failAt cannot be greater than steps.")
+		return nil, zh.NewProblemDetail(http.StatusBadRequest, "fail_at cannot be greater than steps.")
 	}
 
 	record, err := h.Jobs.Create(r.Context(), req.Name, steps, failAt)
 	if err != nil {
 		return nil, err
 	}
-	return &DataResponse[Job]{Data: toJob(record)}, nil
+	resp := models.JobFromStore(record).Response()
+	return &resp, nil
 }
 
 // Get returns a single job.
-func (h *Handler) Get(w http.ResponseWriter, r *http.Request, req *JobPathRequest) (*DataResponse[Job], error) {
+func (h *JobHandler) Get(w http.ResponseWriter, r *http.Request, req *models.JobPathRequest) (*models.JobResponse, error) {
 	record, err := h.Jobs.Get(r.Context(), req.ID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -77,27 +84,29 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request, req *JobPathReques
 		}
 		return nil, err
 	}
-	return &DataResponse[Job]{Data: toJob(record)}, nil
+	resp := models.JobFromStore(record).Response()
+	return &resp, nil
 }
 
 // Cancel requests cancellation of a running job.
-func (h *Handler) Cancel(w http.ResponseWriter, r *http.Request, req *JobPathRequest) (*DataResponse[Job], error) {
+func (h *JobHandler) Cancel(w http.ResponseWriter, r *http.Request, req *models.JobPathRequest) (*models.JobResponse, error) {
 	record, err := h.Jobs.Cancel(r.Context(), req.ID)
 	if err != nil {
 		switch {
 		case errors.Is(err, store.ErrNotFound):
 			return nil, jobNotFound()
-		case errors.Is(err, jobs.ErrFinished):
+		case errors.Is(err, jobservice.ErrFinished):
 			return nil, zh.NewProblemDetail(http.StatusConflict, "Job already finished.")
 		default:
 			return nil, err
 		}
 	}
-	return &DataResponse[Job]{Data: toJob(record)}, nil
+	resp := models.JobFromStore(record).Response()
+	return &resp, nil
 }
 
 // Stream forwards the SSE request to the job service.
-func (h *Handler) Stream(w http.ResponseWriter, r *http.Request) error {
+func (h *JobHandler) Stream(w http.ResponseWriter, r *http.Request) error {
 	if err := h.Jobs.Stream(w, r, zh.Param(r, "id")); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return jobNotFound()
@@ -108,8 +117,8 @@ func (h *Handler) Stream(w http.ResponseWriter, r *http.Request) error {
 }
 
 // RegisterRoutes registers the JSON endpoints.
-func (h *Handler) RegisterRoutes(api zh.Router) {
-	api.GET("/api/jobs", openapi.Handler[ListJobsRequest, JobListResponse](
+func (h *JobHandler) RegisterRoutes(api zh.Router) {
+	api.GET("/api/jobs", openapi.Handler[models.JobsListRequest, models.JobsListResponse](
 		openapi.Endpoint{
 			OperationID: "listJobs",
 			Summary:     "List jobs",
@@ -118,7 +127,7 @@ func (h *Handler) RegisterRoutes(api zh.Router) {
 		h.List,
 	))
 
-	api.POST("/api/jobs", openapi.Handler[CreateJobRequest, DataResponse[Job]](
+	api.POST("/api/jobs", openapi.Handler[models.JobCreateRequest, models.JobResponse](
 		openapi.Endpoint{
 			OperationID: "createJob",
 			Summary:     "Start a simulated pipeline job",
@@ -128,7 +137,7 @@ func (h *Handler) RegisterRoutes(api zh.Router) {
 		h.Create,
 	))
 
-	api.GET("/api/jobs/{id}", openapi.Handler[JobPathRequest, DataResponse[Job]](
+	api.GET("/api/jobs/{id}", openapi.Handler[models.JobPathRequest, models.JobResponse](
 		openapi.Endpoint{
 			OperationID: "getJob",
 			Summary:     "Get a job",
@@ -137,7 +146,7 @@ func (h *Handler) RegisterRoutes(api zh.Router) {
 		h.Get,
 	))
 
-	api.POST("/api/jobs/{id}/cancel", openapi.Handler[JobPathRequest, DataResponse[Job]](
+	api.POST("/api/jobs/{id}/cancel", openapi.Handler[models.JobPathRequest, models.JobResponse](
 		openapi.Endpoint{
 			OperationID: "cancelJob",
 			Summary:     "Cancel a job",
@@ -149,22 +158,8 @@ func (h *Handler) RegisterRoutes(api zh.Router) {
 }
 
 // RegisterStreamRoute registers the SSE endpoint outside the OpenAPI document.
-func (h *Handler) RegisterStreamRoute(api zh.Router) {
+func (h *JobHandler) RegisterStreamRoute(api zh.Router) {
 	api.GET("/api/jobs/{id}/events", zh.HandlerFunc(h.Stream))
-}
-
-func toJob(j store.Job) Job {
-	return Job{
-		ID:          j.ID,
-		Name:        j.Name,
-		Status:      string(j.Status),
-		Steps:       j.Steps,
-		CurrentStep: j.CurrentStep,
-		Error:       j.Error,
-		CreatedAt:   j.CreatedAt,
-		StartedAt:   j.StartedAt,
-		FinishedAt:  j.FinishedAt,
-	}
 }
 
 func jobNotFound() error {

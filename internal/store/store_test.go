@@ -143,3 +143,70 @@ func TestStatusTerminal(t *testing.T) {
 		}
 	}
 }
+
+func TestRedisErrors(t *testing.T) {
+	mr := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	s := NewRedis(client)
+	if err := client.Close(); err != nil {
+		t.Fatalf("close client: %v", err)
+	}
+	ctx := context.Background()
+
+	if err := s.Ping(ctx); err == nil {
+		t.Error("Ping succeeded with a closed client")
+	}
+	if err := s.CreateJob(ctx, Job{ID: NewID(), Name: "job", CreatedAt: time.Now()}); err == nil {
+		t.Error("CreateJob succeeded with a closed client")
+	}
+	if err := s.SaveJob(ctx, Job{ID: "job_1"}); err == nil {
+		t.Error("SaveJob succeeded with a closed client")
+	}
+	if _, err := s.JobByID(ctx, "job_1"); err == nil {
+		t.Error("JobByID succeeded with a closed client")
+	}
+	if _, err := s.ListJobs(ctx, 10); err == nil {
+		t.Error("ListJobs succeeded with a closed client")
+	}
+	if err := s.RequestCancel(ctx, "job_1"); err == nil {
+		t.Error("RequestCancel succeeded with a closed client")
+	}
+	if _, err := s.CancelRequested(ctx, "job_1"); err == nil {
+		t.Error("CancelRequested succeeded with a closed client")
+	}
+	if err := s.ClearCancel(ctx, "job_1"); err == nil {
+		t.Error("ClearCancel succeeded with a closed client")
+	}
+}
+
+func TestListJobsEmpty(t *testing.T) {
+	jobs, err := newTestStore(t).ListJobs(context.Background(), 10)
+	if err != nil {
+		t.Fatalf("ListJobs: %v", err)
+	}
+	if len(jobs) != 0 {
+		t.Fatalf("ListJobs = %+v, want no jobs", jobs)
+	}
+}
+
+func TestRedisDecodeErrors(t *testing.T) {
+	mr := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	s := NewRedis(client)
+	ctx := context.Background()
+
+	if err := client.Set(ctx, jobKey("bad"), "not-json", 0).Err(); err != nil {
+		t.Fatalf("set invalid job: %v", err)
+	}
+	if _, err := s.JobByID(ctx, "bad"); err == nil {
+		t.Error("JobByID accepted invalid JSON")
+	}
+
+	if err := client.ZAdd(ctx, indexKey, redis.Z{Score: 1, Member: "bad"}).Err(); err != nil {
+		t.Fatalf("index invalid job: %v", err)
+	}
+	if _, err := s.ListJobs(ctx, 10); err == nil {
+		t.Error("ListJobs accepted invalid JSON")
+	}
+}

@@ -122,6 +122,6 @@ jobs:
 
           job_id=$(curl -fsS -X POST http://localhost:8080/api/jobs \
             -H 'Content-Type: application/json' \
-            -d '{"name":"smoke","steps":2}' | jq -r '.data.id')
+            -d '{"name":"smoke","steps":2}' | jq -r '.id')
           test -n "$job_id"
           curl -fsS "http://localhost:8080/api/jobs/$job_id" >/dev/null
