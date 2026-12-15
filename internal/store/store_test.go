@@ -128,3 +128,18 @@ func TestPing(t *testing.T) {
 		t.Errorf("Ping: %v", err)
 	}
 }
+
+func TestStatusTerminal(t *testing.T) {
+	tests := map[Status]bool{
+		StatusQueued:    false,
+		StatusRunning:   false,
+		StatusSucceeded: true,
+		StatusFailed:    true,
+		StatusCancelled: true,
+	}
+	for status, want := range tests {
+		if got := status.Terminal(); got != want {
+			t.Errorf("%s.Terminal() = %t, want %t", status, got, want)
+		}
+	}
+}

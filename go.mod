@@ -6,9 +6,9 @@ require (
 	github.com/alicebob/miniredis/v2 v2.41.0
 	github.com/redis/go-redis/v9 v9.24.1
 	go.zerohttp.dev/config/v2 v2.0.0-rc.3
-	go.zerohttp.dev/contrib/middleware/tracer/otel/otlp/v2 v2.0.0-rc.5
+	go.zerohttp.dev/contrib/middleware/tracer/otel/otlp/v2 v2.0.0-rc.6
 	go.zerohttp.dev/contrib/sse/redis/v2 v2.0.0-rc.5
-	go.zerohttp.dev/zerohttp/v2 v2.0.0-rc.4
+	go.zerohttp.dev/zerohttp/v2 v2.0.0-rc.6
 )
 
 require (

@@ -151,3 +151,34 @@ func TestCloseStopsRunningJob(t *testing.T) {
 		t.Fatalf("job after Close = %s", raw)
 	}
 }
+
+func TestPing(t *testing.T) {
+	svc := newTestService(t, 0)
+	if err := svc.Ping(context.Background()); err != nil {
+		t.Fatalf("Ping: %v", err)
+	}
+}
+
+func TestList(t *testing.T) {
+	svc := newTestService(t, 0)
+
+	job, err := svc.Create(context.Background(), "listed", 1, 0)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	found := false
+	list, err := svc.List(context.Background(), 10)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	for _, listed := range list {
+		if listed.ID == job.ID {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("job %s not found in list %+v", job.ID, list)
+	}
+}
