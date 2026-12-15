@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"go.zerohttp.dev/zerohttp/v2/metrics"
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
 
 	"go.zerohttp.dev/example-jobs/internal/api"
@@ -248,4 +249,43 @@ func TestOpenAPIAndUI(t *testing.T) {
 	if !strings.Contains(w.Body.String(), "EventSource") {
 		t.Error("js body is empty or wrong")
 	}
+}
+
+func TestNewRequiresJobs(t *testing.T) {
+	_, err := api.New(testConfig(), api.Options{})
+	if err == nil {
+		t.Fatal("expected missing Jobs error")
+	}
+}
+
+func TestNewPprofEnabled(t *testing.T) {
+	cfg := testConfig()
+	cfg.Pprof.Enabled = true
+	cfg.Pprof.Username = "admin"
+	cfg.Pprof.Password = "secret"
+	h := newServer(t, cfg, newFakeJobs())
+
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/debug/pprof/", nil)
+	req.RemoteAddr = "127.0.0.1:1234"
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	zhtest.AssertEqual(t, http.StatusUnauthorized, rec.Code)
+
+	req = httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/debug/pprof/", nil)
+	req.RemoteAddr = "127.0.0.1:1234"
+	req.SetBasicAuth("admin", "secret")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	zhtest.AssertEqual(t, http.StatusOK, rec.Code)
+}
+
+func TestNewWithMetricsRegistry(t *testing.T) {
+	cfg := testConfig()
+	cfg.Metrics.Enabled = true
+
+	_, err := api.New(cfg, api.Options{
+		Jobs:            newFakeJobs(),
+		MetricsRegistry: metrics.NewRegistry(),
+	})
+	zhtest.AssertNoError(t, err)
 }
