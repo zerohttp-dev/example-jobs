@@ -18,7 +18,3 @@ repos:
         args: ["--autofix", "--indent=2", "--no-sort-keys"]
         files: \.json$
       - id: trailing-whitespace
-
-  # Go hooks are not used: go-vet-repo-mod is incompatible with the workspace,
-  # and go-test-repo-mod would run the tests of every workspace module. CI
-  # runs the build, test, and vet checks for this repository.
