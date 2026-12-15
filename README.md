@@ -175,9 +175,11 @@ This is a focused SSE/Redis example, not a production job runner:
 ## Project layout
 
 ```text
-cmd/api/            # main, dependency wiring, graceful shutdown
-internal/api/       # handlers, models, routes, embedded dashboard
-internal/config/    # TOML/env/flag configuration
-internal/jobs/      # worker, SSE stream, Pub/Sub, replay
-internal/store/     # Redis job state and cancellation flags
+cmd/api/                 # main, dependency wiring, graceful shutdown
+internal/api/            # server setup, route wiring, embedded dashboard
+internal/api/handlers/    # job handler and route registration
+internal/models/         # internal job model, DTOs, and conversions
+internal/config/         # TOML/env/flag configuration
+internal/jobs/           # worker, SSE stream, Pub/Sub, replay
+internal/store/          # Redis job state and cancellation flags
 ```

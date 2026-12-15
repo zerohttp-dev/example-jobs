@@ -171,6 +171,30 @@ func TestPprofGeneratedPassword(t *testing.T) {
 	zhtest.AssertEqual(t, http.StatusUnauthorized, rec.Code)
 }
 
+func TestNewRejectsIncompletePprofCredentials(t *testing.T) {
+	tests := []struct {
+		name     string
+		username string
+		password string
+	}{
+		{name: "username only", username: "pprof"},
+		{name: "password only", password: "secret"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := testConfig()
+			cfg.Pprof.Enabled = true
+			cfg.Pprof.Username = tc.username
+			cfg.Pprof.Password = tc.password
+
+			if _, err := api.New(cfg, api.Options{Jobs: stubJobs{}}); err == nil {
+				t.Fatal("api.New accepted incomplete pprof credentials")
+			}
+		})
+	}
+}
+
 func TestReadinessReportsRedisFailure(t *testing.T) {
 	cfg := testConfig()
 	h := newServer(t, cfg, unavailableJobs{})
