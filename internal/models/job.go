@@ -8,15 +8,15 @@ import (
 
 // Job is the internal representation of a pipeline job.
 type Job struct {
-	ID          string
-	Name        string
-	Status      string
-	Steps       int
-	CurrentStep int
-	Error       string
-	CreatedAt   time.Time
-	StartedAt   *time.Time
-	FinishedAt  *time.Time
+	ID          string     `json:"id"`
+	Name        string     `json:"name"`
+	Status      string     `json:"status"`
+	Steps       int        `json:"steps"`
+	CurrentStep int        `json:"current_step"`
+	Error       string     `json:"error,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	StartedAt   *time.Time `json:"started_at,omitempty"`
+	FinishedAt  *time.Time `json:"finished_at,omitempty"`
 }
 
 // JobResponse is the JSON response body for a pipeline job.
@@ -71,15 +71,5 @@ func JobFromStore(j store.Job) Job {
 
 // Response converts the model to its JSON response body.
 func (j Job) Response() JobResponse {
-	return JobResponse{
-		ID:          j.ID,
-		Name:        j.Name,
-		Status:      j.Status,
-		Steps:       j.Steps,
-		CurrentStep: j.CurrentStep,
-		Error:       j.Error,
-		CreatedAt:   j.CreatedAt,
-		StartedAt:   j.StartedAt,
-		FinishedAt:  j.FinishedAt,
-	}
+	return JobResponse(j)
 }
