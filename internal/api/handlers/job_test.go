@@ -2,12 +2,16 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
+	"time"
 
 	zh "go.zerohttp.dev/zerohttp/v2"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 
 	jobservice "go.zerohttp.dev/example-jobs/internal/jobs"
 	"go.zerohttp.dev/example-jobs/internal/models"
@@ -419,4 +423,174 @@ func (f *fakeJobs) Stream(w http.ResponseWriter, r *http.Request, id string) err
 		return f.streamFn(w, r, id)
 	}
 	return nil
+}
+
+func TestJobHandlerHTTPLifecycle(t *testing.T) {
+	h := newJobTestServer(newMemoryJobs())
+
+	w := serveJSON(t, h, http.MethodPost, "/api/jobs", map[string]any{"name": "first", "steps": 3})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create status = %d, body = %s", w.Code, w.Body.String())
+	}
+
+	var created models.JobResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode create: %v", err)
+	}
+	if created.ID == "" || created.Name != "first" || created.Steps != 3 {
+		t.Fatalf("created = %+v", created)
+	}
+
+	w = serveJSON(t, h, http.MethodGet, "/api/jobs", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("list status = %d", w.Code)
+	}
+	var list models.JobsListResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil {
+		t.Fatalf("decode list: %v", err)
+	}
+	if len(list.Jobs) != 1 || list.Jobs[0].ID != created.ID {
+		t.Errorf("list = %+v", list.Jobs)
+	}
+
+	w = serveJSON(t, h, http.MethodGet, "/api/jobs/"+created.ID, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("get status = %d", w.Code)
+	}
+
+	w = serveJSON(t, h, http.MethodPost, "/api/jobs/"+created.ID+"/cancel", nil)
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("cancel status = %d, body = %s", w.Code, w.Body.String())
+	}
+}
+
+func TestJobHandlerHTTPErrors(t *testing.T) {
+	h := newJobTestServer(newMemoryJobs())
+
+	if w := serveJSON(t, h, http.MethodGet, "/api/jobs/job_missing", nil); w.Code != http.StatusNotFound {
+		t.Errorf("missing job status = %d, want 404", w.Code)
+	}
+	if w := serveJSON(t, h, http.MethodPost, "/api/jobs", map[string]any{
+		"name": "invalid", "steps": 2, "fail_at": 3,
+	}); w.Code != http.StatusBadRequest {
+		t.Errorf("invalid fail_at status = %d, want 400", w.Code)
+	}
+	if w := serveJSON(t, h, http.MethodPost, "/api/jobs", map[string]any{"name": ""}); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("empty name status = %d, want 422", w.Code)
+	}
+	if w := serveJSON(t, h, http.MethodGet, "/api/jobs/job_missing/events", nil); w.Code != http.StatusNotFound {
+		t.Errorf("missing stream status = %d, want 404", w.Code)
+	}
+}
+
+func TestJobHandlerHTTPCancelFinished(t *testing.T) {
+	fake := newMemoryJobs()
+	h := newJobTestServer(fake)
+	w := serveJSON(t, h, http.MethodPost, "/api/jobs", map[string]any{"name": "done", "steps": 1})
+	var created models.JobResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode create: %v", err)
+	}
+
+	fake.mu.Lock()
+	job := fake.jobs[created.ID]
+	job.Status = store.StatusSucceeded
+	fake.jobs[job.ID] = job
+	fake.mu.Unlock()
+
+	if w := serveJSON(t, h, http.MethodPost, "/api/jobs/"+job.ID+"/cancel", nil); w.Code != http.StatusConflict {
+		t.Fatalf("cancel finished status = %d, want 409", w.Code)
+	}
+}
+
+func newJobTestServer(j Jobs) http.Handler {
+	app := zh.New()
+	h := NewJobHandler(j)
+	h.RegisterRoutes(app)
+	h.RegisterStreamRoute(app)
+	return app
+}
+
+func serveJSON(t *testing.T, h http.Handler, method, path string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+
+	req := zhtest.NewRequest(method, path)
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Fatalf("marshal body: %v", err)
+		}
+		req = req.WithBytes(raw).WithHeader("Content-Type", "application/json")
+	}
+	return zhtest.Serve(h, req.Build())
+}
+
+// memoryJobs is an in-memory Jobs for HTTP-level handler tests.
+type memoryJobs struct {
+	mu   sync.Mutex
+	jobs map[string]store.Job
+	ids  []string
+}
+
+func newMemoryJobs() *memoryJobs {
+	return &memoryJobs{jobs: make(map[string]store.Job)}
+}
+
+func (f *memoryJobs) Ping(context.Context) error { return nil }
+
+func (f *memoryJobs) Create(_ context.Context, name string, steps, _ int) (store.Job, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	job := store.Job{
+		ID:        store.NewID(),
+		Name:      name,
+		Status:    store.StatusQueued,
+		Steps:     steps,
+		CreatedAt: time.Now().UTC(),
+	}
+	f.jobs[job.ID] = job
+	f.ids = append([]string{job.ID}, f.ids...)
+	return job, nil
+}
+
+func (f *memoryJobs) Get(_ context.Context, id string) (store.Job, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	job, ok := f.jobs[id]
+	if !ok {
+		return store.Job{}, store.ErrNotFound
+	}
+	return job, nil
+}
+
+func (f *memoryJobs) List(context.Context, int) ([]store.Job, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	out := make([]store.Job, 0, len(f.ids))
+	for _, id := range f.ids {
+		out = append(out, f.jobs[id])
+	}
+	return out, nil
+}
+
+func (f *memoryJobs) Cancel(_ context.Context, id string) (store.Job, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	job, ok := f.jobs[id]
+	if !ok {
+		return store.Job{}, store.ErrNotFound
+	}
+	if job.Status.Terminal() {
+		return job, jobservice.ErrFinished
+	}
+	return job, nil
+}
+
+func (f *memoryJobs) Stream(_ http.ResponseWriter, _ *http.Request, id string) error {
+	_, err := f.Get(context.Background(), id)
+	return err
 }
