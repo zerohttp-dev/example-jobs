@@ -93,8 +93,8 @@ go.zerohttp.dev/contrib/middleware/tracer/otel/v2 v2.0.0 h1:4nGSjdpLZCq6NXVDZWX5
 go.zerohttp.dev/contrib/middleware/tracer/otel/v2 v2.0.0/go.mod h1:aC0RXQbqWk+12PjszyjL2hhNn0iVh6tz2Vau1Br/3os=
 go.zerohttp.dev/contrib/sse/redis/v2 v2.0.0 h1:p+HW/e5+Jrisq7cV8oAYCKor4iYpBBTHj0GivbAVFt0=
 go.zerohttp.dev/contrib/sse/redis/v2 v2.0.0/go.mod h1:B7/ICdivgBCVogmC2vmbaoEAgEVTL6148gKHthBD8hA=
-go.zerohttp.dev/zerohttp/v2 v2.1.0 h1:FE2BOWVpTmig/HkxbT09Xhbgsl4qrtG7Ap5BT/vNfBI=
-go.zerohttp.dev/zerohttp/v2 v2.1.0/go.mod h1:c7+EaqW3dlG3guZVCAwjZD7SawT9xsQ21hHjDCZKgPM=
+go.zerohttp.dev/zerohttp/v2 v2.2.0 h1:MCnbYbfKWVFYMYt6jocf9zdif2Y2fGolVt5+3O6uhBg=
+go.zerohttp.dev/zerohttp/v2 v2.2.0/go.mod h1:c7+EaqW3dlG3guZVCAwjZD7SawT9xsQ21hHjDCZKgPM=
 golang.org/x/net v0.65.0 h1:NiZK95UyWpPSIeZVsl5H2z+a8qIkbdgqW0FklA2Bpmw=
 golang.org/x/net v0.65.0/go.mod h1:ZX1VKpGHFtZWlJzoohc4zR6CQMLvEsAdDFWxAOLWRwQ=
 golang.org/x/sys v0.51.0 h1:GiQbI5SIsPK6ijvHbEJTccHfVpu1NeUOzk2I0ojkU/s=
