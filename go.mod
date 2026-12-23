@@ -8,7 +8,7 @@ require (
 	go.zerohttp.dev/config/v2 v2.0.0
 	go.zerohttp.dev/contrib/middleware/tracer/otel/otlp/v2 v2.0.0
 	go.zerohttp.dev/contrib/sse/redis/v2 v2.0.0
-	go.zerohttp.dev/zerohttp/v2 v2.4.1
+	go.zerohttp.dev/zerohttp/v2 v2.4.3
 )
 
 require (
