@@ -41,14 +41,11 @@ func main() {
 }
 
 func logStartup(cfg config.Config) {
-	if cfg.Metrics.Enabled {
-		log.Printf("metrics enabled on %s/metrics", cfg.Metrics.Addr)
-	}
 	log.Printf("jobs: redis=%s stream=%s channel_prefix=%s",
 		cfg.Redis.Addr, cfg.Runner.StreamKey, cfg.Redis.ChannelPrefix)
-	if cfg.Tracer.Enabled {
-		log.Printf("tracing enabled (service=%s, OTLP/gRPC %s, insecure=%t)",
-			cfg.Tracer.ServiceName, cfg.Tracer.Endpoint, cfg.Tracer.Insecure)
+	if cfg.OTel.Enabled {
+		log.Printf("OpenTelemetry enabled (service=%s, protocol=%s, endpoint=%s, export_interval=%s, insecure=%t)",
+			cfg.OTel.ServiceName, cfg.OTel.Protocol, cfg.OTel.Endpoint, cfg.OTel.ExportInterval, cfg.OTel.Insecure)
 	}
 }
 

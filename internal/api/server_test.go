@@ -43,7 +43,6 @@ func (stubJobs) Stream(http.ResponseWriter, *http.Request, string) error { retur
 func testConfig() config.Config {
 	cfg := config.Default()
 	cfg.Server.Addr = "localhost:0"
-	cfg.Metrics.Enabled = false
 	return cfg
 }
 
@@ -150,13 +149,17 @@ func TestNewPprofEnabled(t *testing.T) {
 
 func TestNewWithMetricsRegistry(t *testing.T) {
 	cfg := testConfig()
-	cfg.Metrics.Enabled = true
 
-	_, err := api.New(cfg, api.Options{
+	h, err := api.New(cfg, api.Options{
 		Jobs:            stubJobs{},
 		MetricsRegistry: metrics.NewRegistry(),
 	})
 	zhtest.AssertNoError(t, err)
+
+	w := serve(t, h, http.MethodGet, "/metrics", nil)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("GET /metrics status = %d, want 404", w.Code)
+	}
 }
 
 func TestPprofGeneratedPassword(t *testing.T) {

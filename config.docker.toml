@@ -1,0 +1,21 @@
+[server]
+addr = "0.0.0.0:8080"
+compress_enabled = true
+
+[otel]
+# Export logs, RED metrics, broadcaster metrics, and traces to the LGTM
+# collector. The stack listens for plaintext OTLP; TLS stays the default.
+enabled = true
+service_name = "jobs"
+protocol = "grpc"
+endpoint = "lgtm:4317"
+export_interval = "5s"
+insecure = true
+
+[redis]
+addr = "redis:6379"
+
+[runner]
+# Defaults are suitable for the demo stack: step_delay = "1s",
+# stream_key = "jobs:events", stream_maxlen = 10000, and
+# channel_prefix = "jobs:sse:" in [redis].
