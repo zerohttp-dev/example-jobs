@@ -9,22 +9,24 @@
 
 [server]
 addr = ":8080"
+# How long to wait for in-flight requests to finish during shutdown.
+shutdown_timeout = "30s"
 # Disable when a reverse proxy or load balancer already compresses responses.
 compress_enabled = true
 
-[metrics]
-# Metrics are served on a separate listener, bound to loopback by default so
-# they are not exposed to the internet.
-enabled = true
-addr = "localhost:9090"
-
-[tracer]
-# Tracing exports over OTLP/gRPC. Insecure stays false by default; set it true
-# only for a plaintext collector.
+[otel]
+# OpenTelemetry export over OTLP for structured logs, metrics, and traces.
+# compose.yaml enables it and sends all three signals to Grafana LGTM.
 enabled = false
-# Defaults to config.AppName. Override only if tracing needs a different name.
+# Defaults to config.AppName. Override only if the service needs a different
+# name.
 # service_name = "jobs"
+# OTLP transport: "grpc" or "http". Use port 4317 for gRPC and 4318 for HTTP.
+protocol = "grpc"
 endpoint = "localhost:4317"
+# Batch export interval for logs, metrics, and traces. Zero uses each signal's
+# SDK default.
+export_interval = "5s"
 insecure = false
 
 [pprof]

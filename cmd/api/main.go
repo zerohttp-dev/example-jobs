@@ -17,38 +17,40 @@ import (
 	"go.zerohttp.dev/example-jobs/internal/config"
 )
 
-const shutdownTimeout = 10 * time.Second
-
 func main() {
-	cfg, err := config.Load()
-	if err != nil {
-		if errors.Is(err, config.ErrHelp) {
-			return
-		}
-		log.Fatalf("config: %v", err)
-	}
-
-	logStartup(cfg)
-
-	app, closeDeps, err := newApp(context.Background(), cfg)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	if err := serve(context.Background(), app, closeDeps, shutdownTimeout); err != nil {
+	if err := run(context.Background()); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func logStartup(cfg config.Config) {
-	if cfg.Metrics.Enabled {
-		log.Printf("metrics enabled on %s/metrics", cfg.Metrics.Addr)
+func run(ctx context.Context) error {
+	cfg, err := config.Load()
+	if err != nil {
+		if errors.Is(err, config.ErrHelp) {
+			return nil
+		}
+		return fmt.Errorf("config: %w", err)
 	}
+
+	logStartup(cfg)
+
+	app, closeDeps, err := newApp(ctx, cfg)
+	if closeDeps == nil {
+		closeDeps = func() error { return nil }
+	}
+	if err != nil {
+		return errors.Join(err, closeDeps())
+	}
+	runErr := serve(ctx, app, cfg.Server.ShutdownTimeout)
+	return errors.Join(runErr, closeDeps())
+}
+
+func logStartup(cfg config.Config) {
 	log.Printf("jobs: redis=%s stream=%s channel_prefix=%s",
 		cfg.Redis.Addr, cfg.Runner.StreamKey, cfg.Redis.ChannelPrefix)
-	if cfg.Tracer.Enabled {
-		log.Printf("tracing enabled (service=%s, OTLP/gRPC %s, insecure=%t)",
-			cfg.Tracer.ServiceName, cfg.Tracer.Endpoint, cfg.Tracer.Insecure)
+	if cfg.OTel.Enabled {
+		log.Printf("OpenTelemetry enabled (service=%s, protocol=%s, endpoint=%s, export_interval=%s, insecure=%t)",
+			cfg.OTel.ServiceName, cfg.OTel.Protocol, cfg.OTel.Endpoint, cfg.OTel.ExportInterval, cfg.OTel.Insecure)
 	}
 }
 
@@ -77,9 +79,8 @@ type appServer interface {
 	Shutdown(context.Context) error
 }
 
-// serve runs app until it fails or ctx is canceled, then shuts it down and
-// releases dependencies.
-func serve(ctx context.Context, app appServer, closeDeps func() error, timeout time.Duration) error {
+// serve runs app until it fails or ctx is canceled, then shuts it down.
+func serve(ctx context.Context, app appServer, timeout time.Duration) error {
 	startErr := make(chan error, 1)
 	// The server outlives a canceled parent context; shutdown is handled
 	// explicitly below so the process can drain in-flight requests.
@@ -89,17 +90,12 @@ func serve(ctx context.Context, app appServer, closeDeps func() error, timeout t
 	signalCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	var runErr error
 	select {
-	case runErr = <-startErr:
+	case err := <-startErr:
+		return err
 	case <-signalCtx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), timeout)
-		runErr = app.Shutdown(shutdownCtx)
-		cancel()
+		defer cancel()
+		return app.Shutdown(shutdownCtx)
 	}
-
-	if closeDeps != nil {
-		runErr = errors.Join(runErr, closeDeps())
-	}
-	return runErr
 }

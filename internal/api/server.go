@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -26,8 +27,14 @@ import (
 type Options struct {
 	Jobs handlers.Jobs
 
-	// MetricsRegistry, when set, is shared with the jobs broadcaster so its
-	// counters and gauges appear alongside the application metrics.
+	// Logger is the structured application logger. Nil uses zerohttp's default.
+	Logger *slog.Logger
+
+	// MetricsObserver enables OpenTelemetry HTTP metrics when non-nil.
+	MetricsObserver metrics.RequestObserver
+
+	// MetricsRegistry, when set, is shared with the jobs broadcaster and
+	// exposed to middleware through the request context for custom metrics.
 	MetricsRegistry metrics.Registry
 
 	// Tracer enables OpenTelemetry tracing when non-nil.
@@ -44,20 +51,18 @@ func New(cfg config.Config, opts Options) (*zh.Server, error) {
 		return nil, errors.New("api: pprof username and password must be set together")
 	}
 
-	metricsAddr := cfg.Metrics.Addr
-	if metricsAddr == "" {
-		metricsAddr = config.DefaultMetricsAddr
-	}
-
+	// Metrics are observer-only: no Prometheus registry or /metrics server is
+	// created, and the middleware is active only when an OTel observer is set.
 	appCfg := zh.Config{
 		HTTP: zh.HTTPConfig{Addr: cfg.Server.Addr},
 		Metrics: metrics.Config{
-			Enabled:       new(cfg.Metrics.Enabled),
-			Registry:      opts.MetricsRegistry,
-			Endpoint:      "/metrics",
-			ServerAddr:    new(metricsAddr),
+			Enabled:       new(opts.MetricsObserver != nil),
+			Observer:      opts.MetricsObserver,
 			ExcludedPaths: []string{"/livez", "/readyz", "/startupz"},
 		},
+	}
+	if opts.Logger != nil {
+		appCfg.Logger = opts.Logger
 	}
 	if opts.Tracer != nil {
 		appCfg.Tracer = tracer.Config{TracerField: opts.Tracer}
@@ -65,6 +70,9 @@ func New(cfg config.Config, opts Options) (*zh.Server, error) {
 
 	app := zh.New(appCfg)
 
+	if opts.MetricsRegistry != nil {
+		app.Use(metrics.RegistryMiddleware(opts.MetricsRegistry))
+	}
 	if cfg.Server.CompressEnabled {
 		app.Use(compress.New())
 	}

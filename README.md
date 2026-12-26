@@ -12,7 +12,7 @@ A simulated pipeline runner built with [zerohttp](https://github.com/zerohttp-de
 - Two replicas run behind Caddy. A job started on one replica streams to viewers connected to either replica.
 - The dashboard refreshes the shared job list every two seconds and on window focus, so jobs created on another replica appear without a page reload.
 - Job state and cancellation flags live in Redis, so every replica lists and cancels the same jobs.
-- The application metrics registry is shared with the broadcaster, exposing per-instance connections, replay buffer bytes, overflow counters, and publish counters.
+- The application metrics registry is backed by OpenTelemetry and shared with the broadcaster, exposing per-instance connections, replay buffer bytes, overflow counters, and publish counters.
 
 ## Quick start
 
@@ -22,7 +22,7 @@ cd example-jobs
 make stack
 ```
 
-This builds the image and starts Redis, two app replicas, and Caddy. Open <http://localhost:8080>, start a job, and watch the log panel. Caddy round-robins between the replicas.
+This builds the image and starts Redis, two app replicas, Caddy, and Grafana LGTM. Open <http://localhost:8080>, start a job, and watch the log panel. Caddy round-robins between the replicas. Open <http://localhost:3000> for the Grafana RED metrics dashboard and to explore logs and traces.
 
 Stop the stack with `make stack-down`.
 
@@ -67,13 +67,14 @@ curl -N -H 'Last-Event-ID: <event-id>' localhost:8080/api/jobs/<id>/events
 | Service | Address | Description |
 | --- | --- | --- |
 | `caddy` | <http://localhost:8080> | Load balancer in front of both replicas |
-| `app1` | <http://localhost:8081> | First replica (metrics at <http://localhost:9091/metrics>) |
-| `app2` | <http://localhost:8082> | Second replica (metrics at <http://localhost:9092/metrics>) |
+| `app1` | <http://localhost:8081> | First replica |
+| `app2` | <http://localhost:8082> | Second replica |
+| `lgtm` | <http://localhost:3000> | Grafana UI, OTLP collector, Prometheus, Tempo, and Loki |
 | `redis` | `localhost:6379` | Shared Pub/Sub and event stream |
 
 Caddy proxies to `app1:8080` and `app2:8080` with `flush_interval -1`, so it forwards SSE events immediately instead of buffering them. Both replicas connect to the same Redis instance, but each has its own in-process workers and local SSE connections.
 
-`make stack-down` stops the containers. Redis has no volume, so job state and event history are discarded when the stack is removed.
+`make stack-down` stops the containers. Redis has no volume, so job state and event history are discarded when the stack is removed. The `lgtm-data` named volume persists telemetry under `/data`; the stack is intended for local development and demos.
 
 To skip the container image and run the app directly on your machine, use `make ui`. It starts Redis in Docker and runs the server with `go run` on <http://localhost:8080>.
 
@@ -103,7 +104,6 @@ You can also stream through Caddy on port 8080 and run `docker compose stop app1
 | GET | `/api/jobs/{id}/events` | SSE event stream |
 | GET | `/api/openapi.json` | OpenAPI 3.1 document |
 | GET | `/livez`, `/readyz`, `/startupz` | Health probes |
-| GET | `/metrics` | Prometheus metrics (default `:9090`; `9091` and `9092` per replica in the stack) |
 
 ## Configuration
 
@@ -115,8 +115,12 @@ Environment variables use the `JOBS_` prefix, with dots replaced by underscores:
 | --- | --- | --- |
 | `JOBS_SERVER_ADDR` / `--addr` | `:8080` | HTTP listen address |
 | `JOBS_SERVER_COMPRESS_ENABLED` / `--compress-enabled` | `true` | Compress responses |
-| `JOBS_METRICS_ENABLED` / `--metrics-enabled` | `true` | Serve Prometheus metrics |
-| `JOBS_METRICS_ADDR` / `--metrics-addr` | `localhost:9090` | Metrics listener address |
+| `JOBS_OTEL_ENABLED` / `--otel-enabled` | `false` | Enable OpenTelemetry logs, metrics, and traces |
+| `JOBS_OTEL_SERVICE_NAME` / `--otel-service-name` | `jobs` | OpenTelemetry service name |
+| `JOBS_OTEL_PROTOCOL` / `--otel-protocol` | `grpc` | OTLP transport (`grpc` or `http`) |
+| `JOBS_OTEL_ENDPOINT` / `--otel-endpoint` | `localhost:4317` | OTLP collector address |
+| `JOBS_OTEL_EXPORT_INTERVAL` / `--otel-export-interval` | `5s` | Batch export interval |
+| `JOBS_OTEL_INSECURE` / `--otel-insecure` | `false` | Disable TLS for the collector |
 | `JOBS_REDIS_ADDR` / `--redis-addr` | `localhost:6379` | Redis address |
 | `JOBS_REDIS_PASSWORD` / `--redis-password` | empty | Redis password |
 | `JOBS_REDIS_DB` / `--redis-db` | `0` | Redis database |
@@ -124,8 +128,32 @@ Environment variables use the `JOBS_` prefix, with dots replaced by underscores:
 | `JOBS_RUNNER_STEP_DELAY` / `--job-step-delay` | `1s` | Delay between simulated steps |
 | `JOBS_RUNNER_STREAM_KEY` / `--job-stream-key` | `jobs:events` | Shared event stream |
 | `JOBS_RUNNER_STREAM_MAXLEN` / `--job-stream-maxlen` | `10000` | Approximate stream cap |
-| `JOBS_TRACER_ENABLED` / `--tracer-enabled` | `false` | Enable OpenTelemetry tracing |
 | `JOBS_PPROF_ENABLED` / `--pprof-enabled` | `false` | Expose `/debug/pprof` |
+
+## Observability
+
+Logs are always written to stdout as JSON, with `trace_id` and `span_id` added
+when a request has an active span. When `otel.enabled` is true, the app also
+exports:
+
+- logs over OTLP/gRPC or OTLP/HTTP
+- standard OpenTelemetry HTTP server metrics over OTLP/gRPC or OTLP/HTTP,
+  including request duration, body sizes, and active requests
+- broadcaster and custom application metrics through the OTel-backed
+  `metrics.Registry` adapter
+- traces over OTLP/gRPC or OTLP/HTTP
+
+Logs, metrics, and traces share the configured export interval. When
+`otel.protocol` is `http`, use collector port `4318` instead of the gRPC
+default `4317`.
+
+The app does not expose a Prometheus `/metrics` endpoint. `compose.yaml` sends
+all three signals from both replicas to Grafana LGTM, which includes an
+OpenTelemetry Collector, Prometheus, Tempo, Loki, and Grafana. The compose stack
+mounts a custom dashboard provisioning file so only the classic RED metrics
+dashboard is loaded at <http://localhost:3000>. Each replica sets
+`service.instance.id` to its hostname, so Prometheus keeps the replicas distinct
+on the dashboard's `instance` variable while both report `service_name="jobs"`.
 
 ## How it works
 

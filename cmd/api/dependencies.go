@@ -3,35 +3,49 @@ package main
 import (
 	"context"
 	"errors"
-	"log"
-	"time"
+	"slices"
 
-	zcotlp "go.zerohttp.dev/contrib/middleware/tracer/otel/otlp/v2"
-	"go.zerohttp.dev/zerohttp/v2/metrics"
+	otelstack "go.zerohttp.dev/contrib/observability/otel/v2"
 
 	"go.zerohttp.dev/example-jobs/internal/api"
 	"go.zerohttp.dev/example-jobs/internal/config"
 	"go.zerohttp.dev/example-jobs/internal/jobs"
 )
 
-// newDependencies wires Redis, the jobs service, the shared metrics registry,
-// and the optional OpenTelemetry tracer.
+// newDependencies wires structured logging, Redis, the jobs service, and the
+// optional OpenTelemetry logs, metrics, and traces pipelines. Without
+// JOBS_OTEL_ENABLED, logs still go to stdout as JSON with trace fields when a
+// request has an active span, and no external exporters are created.
 func newDependencies(ctx context.Context, cfg config.Config) (api.Options, func() error, error) {
-	opts := api.Options{}
+	stack, err := otelstack.New(ctx, otelstack.Config{
+		Enabled:        cfg.OTel.Enabled,
+		ServiceName:    cfg.OTel.ServiceName,
+		Protocol:       cfg.OTel.Protocol,
+		Endpoint:       cfg.OTel.Endpoint,
+		Insecure:       cfg.OTel.Insecure,
+		ExportInterval: cfg.OTel.ExportInterval,
+	})
+	if err != nil {
+		return api.Options{}, nil, err
+	}
+
+	opts := api.Options{
+		Logger:          stack.Logger,
+		Tracer:          stack.Tracer,
+		MetricsObserver: stack.Observer,
+		MetricsRegistry: stack.Registry,
+	}
 	var closers []func() error
+	if cfg.OTel.Enabled {
+		closers = append(closers, stack.Close)
+	}
 
 	closeAll := func() error {
 		errs := make([]error, 0, len(closers))
-		for _, closer := range closers {
+		for _, closer := range slices.Backward(closers) {
 			errs = append(errs, closer())
 		}
 		return errors.Join(errs...)
-	}
-
-	var registry metrics.Registry
-	if cfg.Metrics.Enabled {
-		registry = metrics.NewRegistry()
-		opts.MetricsRegistry = registry
 	}
 
 	jobService, err := jobs.New(ctx, jobs.Config{
@@ -42,9 +56,9 @@ func newDependencies(ctx context.Context, cfg config.Config) (api.Options, func(
 		StreamKey:     cfg.Runner.StreamKey,
 		StreamMaxLen:  cfg.Runner.StreamMaxLen,
 		StepDelay:     cfg.Runner.StepDelay,
-		Metrics:       registry,
+		Metrics:       opts.MetricsRegistry,
 		OnError: func(err error) {
-			log.Printf("jobs: %v", err)
+			opts.Logger.Warn("jobs error", "error", err)
 		},
 	})
 	if err != nil {
@@ -54,26 +68,5 @@ func newDependencies(ctx context.Context, cfg config.Config) (api.Options, func(
 	opts.Jobs = jobService
 	closers = append(closers, jobService.Close)
 
-	if cfg.Tracer.Enabled {
-		tracerImpl, shutdown, err := zcotlp.NewGRPC(ctx, zcotlp.Config{
-			ServiceName: cfg.Tracer.ServiceName,
-			Endpoint:    cfg.Tracer.Endpoint,
-			Insecure:    cfg.Tracer.Insecure,
-		})
-		if err != nil {
-			_ = closeAll()
-			return api.Options{}, nil, err
-		}
-		opts.Tracer = tracerImpl
-		closers = append(closers, func() error {
-			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			return shutdown(shutdownCtx)
-		})
-	}
-
-	if len(closers) == 0 {
-		return opts, nil, nil
-	}
 	return opts, closeAll, nil
 }

@@ -13,12 +13,11 @@ import (
 // defaults: every scalar field is registered automatically, and flag tags keep
 // the documented flag names.
 type Config struct {
-	Server  ServerConfig  `mapstructure:"server"`
-	Metrics MetricsConfig `mapstructure:"metrics"`
-	Tracer  TracerConfig  `mapstructure:"tracer"`
-	Pprof   PprofConfig   `mapstructure:"pprof"`
-	Redis   RedisConfig   `mapstructure:"redis"`
-	Runner  RunnerConfig  `mapstructure:"runner"`
+	Server ServerConfig `mapstructure:"server"`
+	OTel   OTelConfig   `mapstructure:"otel"`
+	Pprof  PprofConfig  `mapstructure:"pprof"`
+	Redis  RedisConfig  `mapstructure:"redis"`
+	Runner RunnerConfig `mapstructure:"runner"`
 }
 
 // ServerConfig holds HTTP server settings.
@@ -30,31 +29,33 @@ type ServerConfig struct {
 	// when a reverse proxy or load balancer in front of the app already
 	// compresses responses.
 	CompressEnabled bool `mapstructure:"compress_enabled" flag:"compress-enabled" usage:"compress responses"`
+
+	// ShutdownTimeout is how long the server waits for in-flight requests to
+	// finish after shutdown starts.
+	ShutdownTimeout time.Duration `mapstructure:"shutdown_timeout" flag:"shutdown-timeout" usage:"shutdown timeout"`
 }
 
-// MetricsConfig holds Prometheus metrics settings.
-type MetricsConfig struct {
-	// Enabled enables Prometheus metrics. When enabled, an additional listener
-	// on Addr serves /metrics.
-	Enabled bool `mapstructure:"enabled" flag:"metrics-enabled" usage:"enable Prometheus metrics"`
+// OTelConfig holds OpenTelemetry export settings shared by logs, metrics,
+// and traces.
+type OTelConfig struct {
+	// Enabled exports logs, metrics, and traces over OTLP.
+	Enabled bool `mapstructure:"enabled" flag:"otel-enabled" usage:"enable OpenTelemetry logs, metrics, and traces"`
 
-	// Addr is the address for the dedicated metrics listener.
-	Addr string `mapstructure:"addr" flag:"metrics-addr" usage:"metrics listener address"`
-}
+	// ServiceName is the service.name reported with telemetry.
+	ServiceName string `mapstructure:"service_name" flag:"otel-service-name" usage:"OpenTelemetry service name"`
 
-// TracerConfig holds OpenTelemetry tracing settings.
-type TracerConfig struct {
-	// Enabled enables OpenTelemetry tracing exported over OTLP/gRPC.
-	Enabled bool `mapstructure:"enabled" flag:"tracer-enabled" usage:"enable OpenTelemetry tracing"`
+	// Protocol is the OTLP transport, "grpc" or "http".
+	Protocol string `mapstructure:"protocol" flag:"otel-protocol" usage:"OTLP protocol (grpc or http)"`
 
-	// ServiceName is the service.name reported to the tracing backend.
-	ServiceName string `mapstructure:"service_name" flag:"tracer-service-name" usage:"OpenTelemetry service name"`
+	// Endpoint is the OTLP collector address.
+	Endpoint string `mapstructure:"endpoint" flag:"otel-endpoint" usage:"OTLP collector address"`
 
-	// Endpoint is the OTLP/gRPC collector address.
-	Endpoint string `mapstructure:"endpoint" flag:"tracer-endpoint" usage:"OTLP/gRPC collector address"`
+	// ExportInterval is how often batched logs, metrics, and traces are
+	// exported. Zero uses the SDK defaults for each signal.
+	ExportInterval time.Duration `mapstructure:"export_interval" flag:"otel-export-interval" usage:"telemetry export interval"`
 
-	// Insecure disables TLS for the OTLP/gRPC connection.
-	Insecure bool `mapstructure:"insecure" flag:"tracer-insecure" usage:"disable TLS for OTLP/gRPC"`
+	// Insecure disables TLS for the OTLP connection.
+	Insecure bool `mapstructure:"insecure" flag:"otel-insecure" usage:"disable TLS for OTLP"`
 }
 
 // PprofConfig holds runtime profiling settings.
@@ -101,20 +102,23 @@ type RunnerConfig struct {
 }
 
 // AppName is the application name. It drives the environment prefix
-// (JOBS_), config search paths, tracing service name, and OpenAPI title.
+// (JOBS_), config search paths, the OpenTelemetry service name, and OpenAPI
+// title.
 const AppName = "jobs"
 
 // Defaults.
 const (
-	DefaultAddr              = ":8080"
-	DefaultMetricsAddr       = "localhost:9090"
-	DefaultRedisAddr         = "localhost:6379"
-	DefaultChannelPrefix     = "jobs:sse:"
-	DefaultStreamKey         = "jobs:events"
-	DefaultStreamMaxLen      = 10000
-	DefaultStepDelay         = time.Second
-	DefaultTracerServiceName = AppName
-	DefaultTracerEndpoint    = "localhost:4317"
+	DefaultAddr               = ":8080"
+	DefaultShutdownTimeout    = 30 * time.Second
+	DefaultRedisAddr          = "localhost:6379"
+	DefaultChannelPrefix      = "jobs:sse:"
+	DefaultStreamKey          = "jobs:events"
+	DefaultStreamMaxLen       = 10000
+	DefaultStepDelay          = time.Second
+	DefaultOTelService        = AppName
+	DefaultOTelProtocol       = "grpc"
+	DefaultOTelEndpoint       = "localhost:4317"
+	DefaultOTelExportInterval = 5 * time.Second
 )
 
 // ErrHelp is returned by Load when the user passes --help or -h.
@@ -127,14 +131,13 @@ func Default() Config {
 		Server: ServerConfig{
 			Addr:            DefaultAddr,
 			CompressEnabled: true,
+			ShutdownTimeout: DefaultShutdownTimeout,
 		},
-		Metrics: MetricsConfig{
-			Enabled: true,
-			Addr:    DefaultMetricsAddr,
-		},
-		Tracer: TracerConfig{
-			ServiceName: DefaultTracerServiceName,
-			Endpoint:    DefaultTracerEndpoint,
+		OTel: OTelConfig{
+			ServiceName:    DefaultOTelService,
+			Protocol:       DefaultOTelProtocol,
+			Endpoint:       DefaultOTelEndpoint,
+			ExportInterval: DefaultOTelExportInterval,
 		},
 		Redis: RedisConfig{
 			Addr:          DefaultRedisAddr,
@@ -169,6 +172,9 @@ func Load() (Config, error) {
 	}
 	if err := loader.Unmarshal(&cfg); err != nil {
 		return Config{}, err
+	}
+	if cfg.Server.ShutdownTimeout <= 0 {
+		return Config{}, fmt.Errorf("server.shutdown_timeout must be positive")
 	}
 
 	return cfg, nil

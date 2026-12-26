@@ -20,10 +20,9 @@ func isolate(t *testing.T) string {
 
 	for _, key := range []string{
 		"CONFIG",
-		"SERVER_ADDR", "SERVER_COMPRESS_ENABLED",
-		"METRICS_ENABLED", "METRICS_ADDR",
-		"TRACER_ENABLED", "TRACER_SERVICE_NAME", "TRACER_ENDPOINT",
-		"TRACER_INSECURE", "PPROF_ENABLED",
+		"SERVER_ADDR", "SERVER_COMPRESS_ENABLED", "SERVER_SHUTDOWN_TIMEOUT",
+		"OTEL_ENABLED", "OTEL_SERVICE_NAME", "OTEL_PROTOCOL", "OTEL_ENDPOINT",
+		"OTEL_EXPORT_INTERVAL", "OTEL_INSECURE", "PPROF_ENABLED",
 		"REDIS_ADDR", "REDIS_PASSWORD", "REDIS_DB", "REDIS_CHANNEL_PREFIX",
 		"RUNNER_STEP_DELAY", "RUNNER_STREAM_KEY", "RUNNER_STREAM_MAXLEN",
 	} {
@@ -68,21 +67,27 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Server.Addr != DefaultAddr {
 		t.Errorf("Addr = %q, want %q", cfg.Server.Addr, DefaultAddr)
 	}
-	if cfg.Metrics.Addr != DefaultMetricsAddr {
-		t.Errorf("MetricsAddr = %q, want %q", cfg.Metrics.Addr, DefaultMetricsAddr)
+	if cfg.Server.ShutdownTimeout != DefaultShutdownTimeout {
+		t.Errorf("ShutdownTimeout = %v, want %v", cfg.Server.ShutdownTimeout, DefaultShutdownTimeout)
 	}
-	if cfg.Tracer.ServiceName != DefaultTracerServiceName {
-		t.Errorf("TracerServiceName = %q, want %q", cfg.Tracer.ServiceName, DefaultTracerServiceName)
+	if cfg.OTel.ServiceName != DefaultOTelService {
+		t.Errorf("OTelServiceName = %q, want %q", cfg.OTel.ServiceName, DefaultOTelService)
 	}
-	if cfg.Tracer.Endpoint != DefaultTracerEndpoint {
-		t.Errorf("TracerEndpoint = %q, want %q", cfg.Tracer.Endpoint, DefaultTracerEndpoint)
+	if cfg.OTel.Protocol != DefaultOTelProtocol {
+		t.Errorf("OTelProtocol = %q, want %q", cfg.OTel.Protocol, DefaultOTelProtocol)
 	}
-	if !cfg.Server.CompressEnabled || !cfg.Metrics.Enabled {
-		t.Errorf("CompressEnabled = %t, MetricsEnabled = %t, want both true", cfg.Server.CompressEnabled, cfg.Metrics.Enabled)
+	if cfg.OTel.Endpoint != DefaultOTelEndpoint {
+		t.Errorf("OTelEndpoint = %q, want %q", cfg.OTel.Endpoint, DefaultOTelEndpoint)
 	}
-	if cfg.Tracer.Enabled || cfg.Tracer.Insecure || cfg.Pprof.Enabled {
-		t.Errorf("TracerEnabled = %t, TracerInsecure = %t, PprofEnabled = %t, want all false",
-			cfg.Tracer.Enabled, cfg.Tracer.Insecure, cfg.Pprof.Enabled)
+	if cfg.OTel.ExportInterval != DefaultOTelExportInterval {
+		t.Errorf("OTelExportInterval = %v, want %v", cfg.OTel.ExportInterval, DefaultOTelExportInterval)
+	}
+	if !cfg.Server.CompressEnabled {
+		t.Error("CompressEnabled = false, want true")
+	}
+	if cfg.OTel.Enabled || cfg.OTel.Insecure || cfg.Pprof.Enabled {
+		t.Errorf("OTelEnabled = %t, OTelInsecure = %t, PprofEnabled = %t, want all false",
+			cfg.OTel.Enabled, cfg.OTel.Insecure, cfg.Pprof.Enabled)
 	}
 	if cfg.Redis.Addr != DefaultRedisAddr || cfg.Redis.ChannelPrefix != DefaultChannelPrefix {
 		t.Errorf("Redis = %+v, want defaults", cfg.Redis)
@@ -98,16 +103,15 @@ func TestLoadFile(t *testing.T) {
 	writeConfig(t, dir, "config.toml", `
 [server]
 addr = "127.0.0.1:7777"
+shutdown_timeout = "10s"
 compress_enabled = false
 
-[metrics]
-enabled = false
-addr = "127.0.0.1:9091"
-
-[tracer]
+[otel]
 enabled = true
 service_name = "jobs-api"
-endpoint = "collector:4317"
+protocol = "http"
+endpoint = "collector:4318"
+export_interval = "15s"
 insecure = true
 
 [pprof]
@@ -134,15 +138,16 @@ stream_maxlen = 500
 	if cfg.Server.Addr != "127.0.0.1:7777" {
 		t.Errorf("Addr = %q", cfg.Server.Addr)
 	}
-	if cfg.Server.CompressEnabled || cfg.Metrics.Enabled {
-		t.Errorf("CompressEnabled = %t, MetricsEnabled = %t, want both false", cfg.Server.CompressEnabled, cfg.Metrics.Enabled)
+	if cfg.Server.ShutdownTimeout != 10*time.Second {
+		t.Errorf("ShutdownTimeout = %v, want 10s", cfg.Server.ShutdownTimeout)
 	}
-	if cfg.Metrics.Addr != "127.0.0.1:9091" {
-		t.Errorf("MetricsAddr = %q", cfg.Metrics.Addr)
+	if cfg.Server.CompressEnabled {
+		t.Error("CompressEnabled = true, want false")
 	}
-	if !cfg.Tracer.Enabled || !cfg.Tracer.Insecure ||
-		cfg.Tracer.ServiceName != "jobs-api" || cfg.Tracer.Endpoint != "collector:4317" {
-		t.Errorf("tracer config = %+v", cfg)
+	if !cfg.OTel.Enabled || !cfg.OTel.Insecure ||
+		cfg.OTel.ServiceName != "jobs-api" || cfg.OTel.Protocol != "http" ||
+		cfg.OTel.Endpoint != "collector:4318" || cfg.OTel.ExportInterval != 15*time.Second {
+		t.Errorf("otel config = %+v", cfg.OTel)
 	}
 	if !cfg.Pprof.Enabled {
 		t.Error("PprofEnabled = false, want true")
@@ -233,32 +238,33 @@ func TestLoadFlagsOverrideEnvAndFile(t *testing.T) {
 [server]
 addr = "127.0.0.1:7777"
 
-[metrics]
-enabled = false
-addr = "127.0.0.1:9091"
-
-[tracer]
+[otel]
 enabled = false
 service_name = "file-service"
+protocol = "grpc"
 endpoint = "file:4317"
+export_interval = "5s"
 insecure = false
 
 [pprof]
 enabled = false
 `)
 	t.Setenv(envName("SERVER_ADDR"), "127.0.0.1:9999")
-	t.Setenv(envName("METRICS_ADDR"), "127.0.0.1:9998")
-	t.Setenv(envName("TRACER_SERVICE_NAME"), "env-service")
-	t.Setenv(envName("TRACER_ENDPOINT"), "env:4317")
+	t.Setenv(envName("SERVER_SHUTDOWN_TIMEOUT"), "15s")
+	t.Setenv(envName("OTEL_SERVICE_NAME"), "env-service")
+	t.Setenv(envName("OTEL_PROTOCOL"), "grpc")
+	t.Setenv(envName("OTEL_ENDPOINT"), "env:4317")
+	t.Setenv(envName("OTEL_EXPORT_INTERVAL"), "10s")
 	t.Setenv(envName("PPROF_ENABLED"), "true")
 	withArgs(t,
 		"--addr", "127.0.0.1:4444",
-		"--metrics-enabled=true",
-		"--metrics-addr", "127.0.0.1:4445",
-		"--tracer-enabled=true",
-		"--tracer-service-name", "flag-service",
-		"--tracer-endpoint", "flag:4317",
-		"--tracer-insecure=true",
+		"--shutdown-timeout", "20s",
+		"--otel-enabled=true",
+		"--otel-service-name", "flag-service",
+		"--otel-protocol", "http",
+		"--otel-endpoint", "flag:4318",
+		"--otel-export-interval", "20s",
+		"--otel-insecure=true",
 		"--pprof-enabled=false",
 	)
 
@@ -270,15 +276,13 @@ enabled = false
 	if cfg.Server.Addr != "127.0.0.1:4444" {
 		t.Errorf("Addr = %q, want flag value", cfg.Server.Addr)
 	}
-	if !cfg.Metrics.Enabled {
-		t.Error("MetricsEnabled = false, want flag value true")
+	if cfg.Server.ShutdownTimeout != 20*time.Second {
+		t.Errorf("ShutdownTimeout = %v, want 20s", cfg.Server.ShutdownTimeout)
 	}
-	if cfg.Metrics.Addr != "127.0.0.1:4445" {
-		t.Errorf("MetricsAddr = %q, want flag value", cfg.Metrics.Addr)
-	}
-	if !cfg.Tracer.Enabled || !cfg.Tracer.Insecure ||
-		cfg.Tracer.ServiceName != "flag-service" || cfg.Tracer.Endpoint != "flag:4317" {
-		t.Errorf("tracer config = %+v", cfg)
+	if !cfg.OTel.Enabled || !cfg.OTel.Insecure ||
+		cfg.OTel.ServiceName != "flag-service" || cfg.OTel.Protocol != "http" ||
+		cfg.OTel.Endpoint != "flag:4318" || cfg.OTel.ExportInterval != 20*time.Second {
+		t.Errorf("otel config = %+v", cfg.OTel)
 	}
 	if cfg.Pprof.Enabled {
 		t.Error("PprofEnabled = true, want flag value false")
@@ -297,12 +301,23 @@ func TestLoadHelp(t *testing.T) {
 
 func TestLoadRejectsInvalidBool(t *testing.T) {
 	isolate(t)
-	t.Setenv(envName("METRICS_ENABLED"), "not-a-bool")
+	t.Setenv(envName("OTEL_ENABLED"), "not-a-bool")
 	withArgs(t)
 
 	_, err := Load()
-	if err == nil || !strings.Contains(err.Error(), "metrics.enabled") {
-		t.Fatalf("Load error = %v, want metrics.enabled parse error", err)
+	if err == nil || !strings.Contains(err.Error(), "otel.enabled") {
+		t.Fatalf("Load error = %v, want otel.enabled parse error", err)
+	}
+}
+
+func TestLoadRejectsNonPositiveShutdownTimeout(t *testing.T) {
+	dir := isolate(t)
+	writeConfig(t, dir, "config.toml", "[server]\nshutdown_timeout = \"0s\"\n")
+	withArgs(t)
+
+	_, err := Load()
+	if err == nil || !strings.Contains(err.Error(), "shutdown_timeout") {
+		t.Fatalf("Load error = %v, want shutdown_timeout error", err)
 	}
 }
 

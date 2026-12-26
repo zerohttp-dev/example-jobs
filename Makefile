@@ -32,7 +32,7 @@ help:
 	@echo "make redis-down"
 	@echo "	stop Redis and any compose services"
 	@echo "make stack"
-	@echo "	build and run Redis, two app replicas, and Caddy on http://localhost:8080"
+	@echo "	build and run Redis, two app replicas, Caddy, and Grafana LGTM"
 	@echo "make stack-down"
 	@echo "	stop the compose stack"
 	@echo "make test"
