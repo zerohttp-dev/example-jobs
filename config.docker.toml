@@ -1,7 +1,8 @@
 [server]
-addr = "0.0.0.0:8080"
+bind_addr = "0.0.0.0:8080"
 shutdown_timeout = "30s"
 compress_enabled = true
+max_request_body_bytes = 1048576
 
 [otel]
 # Export logs, RED metrics, broadcaster metrics, and traces to the LGTM
@@ -17,6 +18,6 @@ insecure = true
 addr = "redis:6379"
 
 [runner]
-# Defaults are suitable for the demo stack: step_delay = "1s",
-# stream_key = "jobs:events", stream_maxlen = 10000, and
+# Defaults are suitable for the demo stack: default_steps = 5,
+# step_delay = "1s", stream_key = "jobs:events", stream_maxlen = 10000, and
 # channel_prefix = "jobs:sse:" in [redis].

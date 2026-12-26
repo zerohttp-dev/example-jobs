@@ -30,7 +30,7 @@ func testConfig(t *testing.T) config.Config {
 	t.Helper()
 	mr := miniredis.RunT(t)
 	cfg := config.Default()
-	cfg.Server.Addr = "localhost:0"
+	cfg.Server.BindAddr = "localhost:0"
 	cfg.Redis.Addr = mr.Addr()
 	return cfg
 }
@@ -447,15 +447,15 @@ func isolateRunConfig(t *testing.T) {
 
 	prefix := strings.ToUpper(config.AppName) + "_"
 	for _, key := range []string{
-		"CONFIG", "SERVER_ADDR", "SERVER_COMPRESS_ENABLED", "SERVER_SHUTDOWN_TIMEOUT",
+		"CONFIG", "SERVER_BIND_ADDR", "SERVER_COMPRESS_ENABLED", "SERVER_MAX_REQUEST_BODY_BYTES", "SERVER_SHUTDOWN_TIMEOUT",
 		"OTEL_ENABLED", "OTEL_SERVICE_NAME", "OTEL_PROTOCOL", "OTEL_ENDPOINT",
 		"OTEL_EXPORT_INTERVAL", "OTEL_INSECURE", "PPROF_ENABLED",
 		"REDIS_ADDR", "REDIS_PASSWORD", "REDIS_DB", "REDIS_CHANNEL_PREFIX",
-		"RUNNER_STEP_DELAY", "RUNNER_STREAM_KEY", "RUNNER_STREAM_MAXLEN",
+		"RUNNER_DEFAULT_STEPS", "RUNNER_STEP_DELAY", "RUNNER_STREAM_KEY", "RUNNER_STREAM_MAXLEN",
 	} {
 		t.Setenv(prefix+key, "")
 	}
-	t.Setenv(prefix+"SERVER_ADDR", "localhost:0")
+	t.Setenv(prefix+"SERVER_BIND_ADDR", "localhost:0")
 	t.Setenv(prefix+"REDIS_ADDR", mr.Addr())
 	t.Setenv(prefix+"REDIS_CHANNEL_PREFIX", "test:")
 }

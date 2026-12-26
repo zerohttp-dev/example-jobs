@@ -4,15 +4,17 @@
 # /etc/jobs/, and $HOME/.config/jobs for config.toml.
 #
 # Every setting can be overridden by an environment variable: uppercase the
-# key and replace dots with underscores, for example server.addr becomes
-# JOBS_SERVER_ADDR.
+# key and replace dots with underscores, for example server.bind_addr becomes
+# JOBS_SERVER_BIND_ADDR.
 
 [server]
-addr = ":8080"
+bind_addr = ":8080"
 # How long to wait for in-flight requests to finish during shutdown.
 shutdown_timeout = "30s"
 # Disable when a reverse proxy or load balancer already compresses responses.
 compress_enabled = true
+# Maximum request body size in bytes. Defaults to 1 MiB.
+max_request_body_bytes = 1048576
 
 [otel]
 # OpenTelemetry export over OTLP for structured logs, metrics, and traces.
@@ -41,6 +43,8 @@ db = 0
 channel_prefix = "jobs:sse:"
 
 [runner]
+# Steps a job runs when a create request omits steps.
+default_steps = 5
 # Delay between simulated pipeline steps.
 step_delay = "1s"
 # Every job shares this stream; entries are tagged by topic when stored.
