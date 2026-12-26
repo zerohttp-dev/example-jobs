@@ -71,7 +71,7 @@ func New(cfg config.Config, opts Options) (*zh.Server, error) {
 	app := zh.New(appCfg)
 
 	if opts.MetricsRegistry != nil {
-		app.Use(withMetricsRegistry(opts.MetricsRegistry))
+		app.Use(metrics.RegistryMiddleware(opts.MetricsRegistry))
 	}
 	if cfg.Server.CompressEnabled {
 		app.Use(compress.New())
@@ -147,14 +147,4 @@ func New(cfg config.Config, opts Options) (*zh.Server, error) {
 	app.GET("/static/app.js", zh.HandlerFunc(serveJS))
 
 	return app, nil
-}
-
-// withMetricsRegistry makes the shared metrics registry available to route
-// middleware and handlers that record custom metrics.
-func withMetricsRegistry(reg metrics.Registry) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			next.ServeHTTP(w, r.WithContext(metrics.WithRegistry(r.Context(), reg)))
-		})
-	}
 }

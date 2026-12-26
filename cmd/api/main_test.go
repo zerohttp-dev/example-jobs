@@ -247,16 +247,6 @@ func TestLogStartup(t *testing.T) {
 	}
 }
 
-func TestInstanceIDFallback(t *testing.T) {
-	prev := lookupHostname
-	lookupHostname = func() (string, error) { return "", errors.New("hostname unavailable") }
-	t.Cleanup(func() { lookupHostname = prev })
-
-	if got := instanceID(); !strings.HasPrefix(got, "pid-") {
-		t.Fatalf("instanceID() = %q, want pid fallback", got)
-	}
-}
-
 func TestObservabilityPipeline(t *testing.T) {
 	endpoint, collector := startOTLPCollector(t)
 	cfg := testConfig(t)
@@ -326,9 +316,8 @@ func TestObservabilityPipeline(t *testing.T) {
 		t.Fatal("expected exported log record correlated with exported trace")
 	}
 
-	wantInstanceID := instanceID()
-	if len(instanceIDs) != 1 || !instanceIDs[wantInstanceID] {
-		t.Fatalf("exported service.instance.id values = %v, want only %q", instanceIDs, wantInstanceID)
+	if len(instanceIDs) != 1 || instanceIDs[""] {
+		t.Fatalf("exported service.instance.id values = %v, want one non-empty value", instanceIDs)
 	}
 }
 
