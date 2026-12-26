@@ -30,7 +30,7 @@ func TestJobHandlerList(t *testing.T) {
 			}, nil
 		},
 	}
-	h := NewJobHandler(fake)
+	h := NewJobHandler(fake, 5)
 	r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/jobs", nil)
 	w := httptest.NewRecorder()
 
@@ -56,7 +56,7 @@ func TestJobHandlerListDefaultLimit(t *testing.T) {
 			return nil, nil
 		},
 	}
-	h := NewJobHandler(fake)
+	h := NewJobHandler(fake, 5)
 
 	resp, err := h.List(httptest.NewRecorder(), httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/jobs", nil), &models.JobsListRequest{})
 	if err != nil {
@@ -76,7 +76,7 @@ func TestJobHandlerCreateDefaults(t *testing.T) {
 			return store.Job{ID: "job_1", Name: name, Status: store.StatusQueued, Steps: steps}, nil
 		},
 	}
-	h := NewJobHandler(fake)
+	h := NewJobHandler(fake, 5)
 
 	resp, err := h.Create(
 		httptest.NewRecorder(),
@@ -94,6 +94,28 @@ func TestJobHandlerCreateDefaults(t *testing.T) {
 	}
 }
 
+func TestJobHandlerCreateCustomDefaultSteps(t *testing.T) {
+	var gotSteps int
+	fake := &fakeJobs{
+		createFn: func(_ context.Context, name string, steps, _ int) (store.Job, error) {
+			gotSteps = steps
+			return store.Job{ID: "job_1", Name: name, Status: store.StatusQueued, Steps: steps}, nil
+		},
+	}
+	h := NewJobHandler(fake, 7)
+
+	if _, err := h.Create(
+		httptest.NewRecorder(),
+		httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/api/jobs", nil),
+		&models.JobCreateRequest{Name: "build"},
+	); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if gotSteps != 7 {
+		t.Fatalf("Create steps = %d, want configured default 7", gotSteps)
+	}
+}
+
 func TestJobHandlerCreateExplicitSteps(t *testing.T) {
 	fake := &fakeJobs{
 		createFn: func(_ context.Context, name string, steps, failAt int) (store.Job, error) {
@@ -103,7 +125,7 @@ func TestJobHandlerCreateExplicitSteps(t *testing.T) {
 			return store.Job{ID: "job_1", Name: name, Status: store.StatusQueued, Steps: steps}, nil
 		},
 	}
-	h := NewJobHandler(fake)
+	h := NewJobHandler(fake, 5)
 
 	steps, failAt := 2, 1
 	if _, err := h.Create(
@@ -122,7 +144,7 @@ func TestJobHandlerCreateRejectsFailAtPastSteps(t *testing.T) {
 			return store.Job{}, nil
 		},
 	}
-	h := NewJobHandler(fake)
+	h := NewJobHandler(fake, 5)
 
 	steps, failAt := 2, 3
 	_, err := h.Create(
@@ -139,7 +161,7 @@ func TestJobHandlerCreateStoreFailure(t *testing.T) {
 		createFn: func(context.Context, string, int, int) (store.Job, error) {
 			return store.Job{}, boom
 		},
-	})
+	}, 5)
 
 	_, err := h.Create(
 		httptest.NewRecorder(),
@@ -159,7 +181,7 @@ func TestJobHandlerGet(t *testing.T) {
 			}
 			return store.Job{ID: id, Name: "build", Status: store.StatusSucceeded, Steps: 3, CurrentStep: 3}, nil
 		},
-	})
+	}, 5)
 
 	resp, err := h.Get(
 		httptest.NewRecorder(),
@@ -254,7 +276,7 @@ func TestJobHandlerErrors(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			err := tc.call(NewJobHandler(tc.fake))
+			err := tc.call(NewJobHandler(tc.fake, 5))
 			if tc.wantErrIs != nil {
 				if !errors.Is(err, tc.wantErrIs) {
 					t.Fatalf("error = %v, want %v", err, tc.wantErrIs)
@@ -271,7 +293,7 @@ func TestJobHandlerCancel(t *testing.T) {
 		cancelFn: func(_ context.Context, id string) (store.Job, error) {
 			return store.Job{ID: id, Name: "build", Status: store.StatusCancelled, Steps: 3}, nil
 		},
-	})
+	}, 5)
 
 	resp, err := h.Cancel(
 		httptest.NewRecorder(),
@@ -294,7 +316,7 @@ func TestJobHandlerStream(t *testing.T) {
 			return nil
 		},
 	}
-	h := NewJobHandler(fake)
+	h := NewJobHandler(fake, 5)
 
 	r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/jobs/job_7/events", nil)
 	r.SetPathValue("id", "job_7")
@@ -323,7 +345,7 @@ func TestJobHandlerStreamErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := NewJobHandler(&fakeJobs{
 				streamFn: func(http.ResponseWriter, *http.Request, string) error { return tc.err },
-			})
+			}, 5)
 
 			err := h.Stream(httptest.NewRecorder(), httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/jobs/job_1/events", nil))
 			if tc.wantErrIs != nil {
@@ -339,7 +361,7 @@ func TestJobHandlerStreamErrors(t *testing.T) {
 
 func TestJobHandlerRegisterRoutes(t *testing.T) {
 	app := zh.New()
-	h := NewJobHandler(&fakeJobs{})
+	h := NewJobHandler(&fakeJobs{}, 5)
 	h.RegisterRoutes(app)
 	h.RegisterStreamRoute(app)
 
@@ -505,7 +527,7 @@ func TestJobHandlerHTTPCancelFinished(t *testing.T) {
 
 func newJobTestServer(j Jobs) http.Handler {
 	app := zh.New()
-	h := NewJobHandler(j)
+	h := NewJobHandler(j, 5)
 	h.RegisterRoutes(app)
 	h.RegisterStreamRoute(app)
 	return app

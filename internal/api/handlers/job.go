@@ -27,11 +27,16 @@ type Jobs interface {
 // JobHandler serves the job endpoints.
 type JobHandler struct {
 	Jobs Jobs
+
+	// DefaultSteps is the number of pipeline steps used when a create request
+	// omits steps.
+	DefaultSteps int
 }
 
-// NewJobHandler returns a job handler backed by jobs.
-func NewJobHandler(jobs Jobs) *JobHandler {
-	return &JobHandler{Jobs: jobs}
+// NewJobHandler returns a job handler backed by jobs. defaultSteps is used
+// when a create request omits steps.
+func NewJobHandler(jobs Jobs, defaultSteps int) *JobHandler {
+	return &JobHandler{Jobs: jobs, DefaultSteps: defaultSteps}
 }
 
 // List returns jobs.
@@ -55,7 +60,7 @@ func (h *JobHandler) List(w http.ResponseWriter, r *http.Request, req *models.Jo
 
 // Create starts a job.
 func (h *JobHandler) Create(w http.ResponseWriter, r *http.Request, req *models.JobCreateRequest) (*models.JobResponse, error) {
-	steps := 5
+	steps := h.DefaultSteps
 	if req.Steps != nil {
 		steps = *req.Steps
 	}

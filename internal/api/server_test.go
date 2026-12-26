@@ -44,7 +44,7 @@ func (stubJobs) Stream(http.ResponseWriter, *http.Request, string) error { retur
 
 func testConfig() config.Config {
 	cfg := config.Default()
-	cfg.Server.Addr = "localhost:0"
+	cfg.Server.BindAddr = "localhost:0"
 	return cfg
 }
 
@@ -69,6 +69,24 @@ func serve(t *testing.T, h http.Handler, method, path string, body any) *httptes
 		req = req.WithBytes(raw).WithHeader("Content-Type", "application/json")
 	}
 	return zhtest.Serve(h, req.Build())
+}
+
+func TestRequestBodySizeLimitIsConfigurable(t *testing.T) {
+	body := map[string]string{"name": "demo"}
+
+	cfg := testConfig()
+	cfg.Server.MaxRequestBodyBytes = 8
+	w := serve(t, newServer(t, cfg, stubJobs{}), http.MethodPost, "/api/jobs", body)
+	if w.Code != http.StatusBadRequest && w.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("status with 8-byte limit = %d, want 400 or 413", w.Code)
+	}
+
+	cfg = testConfig()
+	cfg.Server.MaxRequestBodyBytes = 1024
+	w = serve(t, newServer(t, cfg, stubJobs{}), http.MethodPost, "/api/jobs", body)
+	if w.Code != http.StatusCreated {
+		t.Errorf("status with 1 KiB limit = %d, want 201", w.Code)
+	}
 }
 
 func TestOpenAPIAndUI(t *testing.T) {

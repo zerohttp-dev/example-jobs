@@ -54,7 +54,7 @@ func New(cfg config.Config, opts Options) (*zh.Server, error) {
 	// Metrics are observer-only: no Prometheus registry or /metrics server is
 	// created, and the middleware is active only when an OTel observer is set.
 	appCfg := zh.Config{
-		HTTP: zh.HTTPConfig{Addr: cfg.Server.Addr},
+		HTTP: zh.HTTPConfig{Addr: cfg.Server.BindAddr},
 		Metrics: metrics.Config{
 			Enabled:       new(opts.MetricsObserver != nil),
 			Observer:      opts.MetricsObserver,
@@ -77,10 +77,10 @@ func New(cfg config.Config, opts Options) (*zh.Server, error) {
 		app.Use(compress.New())
 	}
 	// Cap request bodies before they reach a handler. JSON payloads in this
-	// API are small; 1 MiB is the middleware default.
-	app.Use(requestbodysize.New(requestbodysize.DefaultConfig()))
+	// API are small; the limit is configurable via server.max_request_body_bytes.
+	app.Use(requestbodysize.New(requestbodysize.Config{MaxBytes: cfg.Server.MaxRequestBodyBytes}))
 
-	h := handlers.NewJobHandler(opts.Jobs)
+	h := handlers.NewJobHandler(opts.Jobs, cfg.Runner.Steps)
 	h.RegisterRoutes(app)
 
 	// Kubernetes-style probes. Readiness pings Redis so a rolling deploy does

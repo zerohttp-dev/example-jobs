@@ -119,6 +119,37 @@ func TestJobCancel(t *testing.T) {
 	}
 }
 
+func TestRunStopsWhenCancelRequested(t *testing.T) {
+	svc := newTestService(t, 10*time.Millisecond)
+
+	job := store.Job{
+		ID:     store.NewID(),
+		Name:   "cancelled",
+		Status: store.StatusQueued,
+		Steps:  3,
+	}
+	if err := svc.store.CreateJob(context.Background(), job); err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+	if err := svc.store.RequestCancel(context.Background(), job.ID); err != nil {
+		t.Fatalf("RequestCancel: %v", err)
+	}
+
+	svc.wg.Add(1)
+	svc.run(job, 0)
+
+	done, err := svc.Get(context.Background(), job.ID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if done.Status != store.StatusCancelled {
+		t.Fatalf("status = %s, want cancelled", done.Status)
+	}
+	if !strings.Contains(done.Error, "cancelled") {
+		t.Errorf("cancelled job = %+v", done)
+	}
+}
+
 func TestCloseStopsRunningJob(t *testing.T) {
 	mr := miniredis.RunT(t)
 	svc, err := New(context.Background(), Config{

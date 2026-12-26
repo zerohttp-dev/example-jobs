@@ -119,8 +119,9 @@ Environment variables use the `JOBS_` prefix, with dots replaced by underscores:
 
 | Variable / flag | Default | Description |
 | --- | --- | --- |
-| `JOBS_SERVER_ADDR` / `--addr` | `:8080` | HTTP listen address |
+| `JOBS_SERVER_BIND_ADDR` / `--bind-addr` | `:8080` | HTTP listen address |
 | `JOBS_SERVER_COMPRESS_ENABLED` / `--compress-enabled` | `true` | Compress responses |
+| `JOBS_SERVER_MAX_REQUEST_BODY_BYTES` / `--max-request-body-bytes` | `1048576` | Maximum request body size in bytes |
 | `JOBS_OTEL_ENABLED` / `--otel-enabled` | `false` | Enable OpenTelemetry logs, metrics, and traces |
 | `JOBS_OTEL_SERVICE_NAME` / `--otel-service-name` | `jobs` | OpenTelemetry service name |
 | `JOBS_OTEL_PROTOCOL` / `--otel-protocol` | `grpc` | OTLP transport (`grpc` or `http`) |
@@ -131,6 +132,7 @@ Environment variables use the `JOBS_` prefix, with dots replaced by underscores:
 | `JOBS_REDIS_PASSWORD` / `--redis-password` | empty | Redis password |
 | `JOBS_REDIS_DB` / `--redis-db` | `0` | Redis database |
 | `JOBS_REDIS_CHANNEL_PREFIX` / `--redis-channel-prefix` | `jobs:sse:` | Pub/Sub channel prefix |
+| `JOBS_RUNNER_DEFAULT_STEPS` / `--job-default-steps` | `5` | Steps when a job create request omits `steps` |
 | `JOBS_RUNNER_STEP_DELAY` / `--job-step-delay` | `1s` | Delay between simulated steps |
 | `JOBS_RUNNER_STREAM_KEY` / `--job-stream-key` | `jobs:events` | Shared event stream |
 | `JOBS_RUNNER_STREAM_MAXLEN` / `--job-stream-maxlen` | `10000` | Approximate stream cap |
