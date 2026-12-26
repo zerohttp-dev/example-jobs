@@ -9,6 +9,8 @@
 
 [server]
 addr = ":8080"
+# How long to wait for in-flight requests to finish during shutdown.
+shutdown_timeout = "30s"
 # Disable when a reverse proxy or load balancer already compresses responses.
 compress_enabled = true
 

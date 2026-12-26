@@ -20,7 +20,7 @@ func isolate(t *testing.T) string {
 
 	for _, key := range []string{
 		"CONFIG",
-		"SERVER_ADDR", "SERVER_COMPRESS_ENABLED",
+		"SERVER_ADDR", "SERVER_COMPRESS_ENABLED", "SERVER_SHUTDOWN_TIMEOUT",
 		"OTEL_ENABLED", "OTEL_SERVICE_NAME", "OTEL_PROTOCOL", "OTEL_ENDPOINT",
 		"OTEL_EXPORT_INTERVAL", "OTEL_INSECURE", "PPROF_ENABLED",
 		"REDIS_ADDR", "REDIS_PASSWORD", "REDIS_DB", "REDIS_CHANNEL_PREFIX",
@@ -67,6 +67,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Server.Addr != DefaultAddr {
 		t.Errorf("Addr = %q, want %q", cfg.Server.Addr, DefaultAddr)
 	}
+	if cfg.Server.ShutdownTimeout != DefaultShutdownTimeout {
+		t.Errorf("ShutdownTimeout = %v, want %v", cfg.Server.ShutdownTimeout, DefaultShutdownTimeout)
+	}
 	if cfg.OTel.ServiceName != DefaultOTelService {
 		t.Errorf("OTelServiceName = %q, want %q", cfg.OTel.ServiceName, DefaultOTelService)
 	}
@@ -100,6 +103,7 @@ func TestLoadFile(t *testing.T) {
 	writeConfig(t, dir, "config.toml", `
 [server]
 addr = "127.0.0.1:7777"
+shutdown_timeout = "10s"
 compress_enabled = false
 
 [otel]
@@ -133,6 +137,9 @@ stream_maxlen = 500
 
 	if cfg.Server.Addr != "127.0.0.1:7777" {
 		t.Errorf("Addr = %q", cfg.Server.Addr)
+	}
+	if cfg.Server.ShutdownTimeout != 10*time.Second {
+		t.Errorf("ShutdownTimeout = %v, want 10s", cfg.Server.ShutdownTimeout)
 	}
 	if cfg.Server.CompressEnabled {
 		t.Error("CompressEnabled = true, want false")
@@ -243,6 +250,7 @@ insecure = false
 enabled = false
 `)
 	t.Setenv(envName("SERVER_ADDR"), "127.0.0.1:9999")
+	t.Setenv(envName("SERVER_SHUTDOWN_TIMEOUT"), "15s")
 	t.Setenv(envName("OTEL_SERVICE_NAME"), "env-service")
 	t.Setenv(envName("OTEL_PROTOCOL"), "grpc")
 	t.Setenv(envName("OTEL_ENDPOINT"), "env:4317")
@@ -250,6 +258,7 @@ enabled = false
 	t.Setenv(envName("PPROF_ENABLED"), "true")
 	withArgs(t,
 		"--addr", "127.0.0.1:4444",
+		"--shutdown-timeout", "20s",
 		"--otel-enabled=true",
 		"--otel-service-name", "flag-service",
 		"--otel-protocol", "http",
@@ -266,6 +275,9 @@ enabled = false
 
 	if cfg.Server.Addr != "127.0.0.1:4444" {
 		t.Errorf("Addr = %q, want flag value", cfg.Server.Addr)
+	}
+	if cfg.Server.ShutdownTimeout != 20*time.Second {
+		t.Errorf("ShutdownTimeout = %v, want 20s", cfg.Server.ShutdownTimeout)
 	}
 	if !cfg.OTel.Enabled || !cfg.OTel.Insecure ||
 		cfg.OTel.ServiceName != "flag-service" || cfg.OTel.Protocol != "http" ||
@@ -295,6 +307,17 @@ func TestLoadRejectsInvalidBool(t *testing.T) {
 	_, err := Load()
 	if err == nil || !strings.Contains(err.Error(), "otel.enabled") {
 		t.Fatalf("Load error = %v, want otel.enabled parse error", err)
+	}
+}
+
+func TestLoadRejectsNonPositiveShutdownTimeout(t *testing.T) {
+	dir := isolate(t)
+	writeConfig(t, dir, "config.toml", "[server]\nshutdown_timeout = \"0s\"\n")
+	withArgs(t)
+
+	_, err := Load()
+	if err == nil || !strings.Contains(err.Error(), "shutdown_timeout") {
+		t.Fatalf("Load error = %v, want shutdown_timeout error", err)
 	}
 }
 
