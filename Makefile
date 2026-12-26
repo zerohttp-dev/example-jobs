@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help dev audit cover cover-html fmt lint pre-commit run ui redis-up redis-down stack stack-down test bench tidy update-deps docker-build docker-run
+.PHONY: help dev audit cover cover-html fmt lint pre-commit run ui redis-up redis-down test bench tidy update-deps docker-build docker-run compose-up compose-down
 
 GOTESTSUM := go run gotest.tools/gotestsum@v1.13.0 -f testname -- ./... -race -count=1
 TESTFLAGS := -shuffle=on
@@ -30,11 +30,7 @@ help:
 	@echo "make redis-up"
 	@echo "	start Redis in the background"
 	@echo "make redis-down"
-	@echo "	stop Redis and any compose services"
-	@echo "make stack"
-	@echo "	build and run Redis, two app replicas, Caddy, and Grafana LGTM"
-	@echo "make stack-down"
-	@echo "	stop the compose stack"
+	@echo "	stop Redis"
 	@echo "make test"
 	@echo "	run all tests"
 	@echo "make bench"
@@ -47,6 +43,10 @@ help:
 	@echo "	build docker image"
 	@echo "make docker-run"
 	@echo "	run docker image"
+	@echo "make compose-up"
+	@echo "	run Redis, two app replicas, Caddy, and Grafana LGTM in Docker"
+	@echo "make compose-down"
+	@echo "	stop the compose stack"
 
 check-pre-commit:
 ifeq (, $(shell which pre-commit))
@@ -87,14 +87,7 @@ redis-up:
 	docker compose up -d redis
 
 redis-down:
-	docker compose down
-
-stack:
-	@echo "jobs dashboard: http://localhost:8080"
-	docker compose up --build
-
-stack-down:
-	docker compose down
+	docker compose stop redis
 
 test:
 	$(GOTESTSUM) $(TESTFLAGS)
@@ -113,3 +106,10 @@ docker-build:
 
 docker-run:
 	docker run --name zerohttp-example-jobs --rm -p 8080:8080 zerohttp-example-jobs
+
+compose-up:
+	@echo "jobs dashboard: http://localhost:8080"
+	docker compose up --build
+
+compose-down:
+	docker compose down
