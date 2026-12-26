@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -145,6 +147,20 @@ func TestNewPprofEnabled(t *testing.T) {
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	zhtest.AssertEqual(t, http.StatusOK, rec.Code)
+}
+
+func TestNewWithObservabilityOptions(t *testing.T) {
+	cfg := testConfig()
+	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+
+	h, err := api.New(cfg, api.Options{
+		Jobs:   stubJobs{},
+		Logger: logger,
+	})
+	zhtest.AssertNoError(t, err)
+
+	w := serve(t, h, http.MethodGet, "/api/jobs", nil)
+	zhtest.AssertEqual(t, http.StatusOK, w.Code)
 }
 
 func TestNewWithMetricsRegistry(t *testing.T) {

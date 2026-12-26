@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -217,6 +219,42 @@ func startOTLPCollector(t *testing.T) (string, *otlpCollector) {
 		_ = lis.Close()
 	})
 	return lis.Addr().String(), collector
+}
+
+func TestLogStartup(t *testing.T) {
+	var buf bytes.Buffer
+	prevOut := log.Writer()
+	prevFlags := log.Flags()
+	log.SetOutput(&buf)
+	log.SetFlags(0)
+	t.Cleanup(func() {
+		log.SetOutput(prevOut)
+		log.SetFlags(prevFlags)
+	})
+
+	cfg := testConfig(t)
+	logStartup(cfg)
+	if !strings.Contains(buf.String(), "jobs: redis=") {
+		t.Fatalf("logStartup output = %q, want Redis summary", buf.String())
+	}
+
+	buf.Reset()
+	cfg.OTel.Enabled = true
+	logStartup(cfg)
+	got := buf.String()
+	if !strings.Contains(got, "OpenTelemetry enabled") || !strings.Contains(got, "protocol=grpc") {
+		t.Fatalf("logStartup output = %q, want OpenTelemetry settings", got)
+	}
+}
+
+func TestInstanceIDFallback(t *testing.T) {
+	prev := lookupHostname
+	lookupHostname = func() (string, error) { return "", errors.New("hostname unavailable") }
+	t.Cleanup(func() { lookupHostname = prev })
+
+	if got := instanceID(); !strings.HasPrefix(got, "pid-") {
+		t.Fatalf("instanceID() = %q, want pid fallback", got)
+	}
 }
 
 func TestObservabilityPipeline(t *testing.T) {

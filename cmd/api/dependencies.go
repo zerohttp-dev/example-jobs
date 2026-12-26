@@ -141,9 +141,6 @@ func newDependencies(ctx context.Context, cfg config.Config) (api.Options, func(
 	opts.Jobs = jobService
 	closers = append(closers, jobService.Close)
 
-	if len(closers) == 0 {
-		return opts, nil, nil
-	}
 	return opts, closeAll, nil
 }
 
@@ -160,8 +157,10 @@ func shutdownCloser(fn func(context.Context) error) func() error {
 // instanceID identifies this process in the service.instance.id resource
 // attribute. Values are promoted to the Prometheus instance label, which the
 // Grafana RED dashboards filter on.
+var lookupHostname = os.Hostname
+
 func instanceID() string {
-	hostname, err := os.Hostname()
+	hostname, err := lookupHostname()
 	if err != nil || hostname == "" {
 		return fmt.Sprintf("pid-%d", os.Getpid())
 	}
