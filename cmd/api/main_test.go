@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -396,16 +397,12 @@ func TestNewAppDependencyError(t *testing.T) {
 
 func TestServeStartError(t *testing.T) {
 	wantErr := errors.New("listen failed")
-	closeErr := errors.New("close failed")
 	app := newFakeServer(wantErr, nil)
 
-	err := serve(context.Background(), app, func() error { return closeErr }, time.Second)
+	err := serve(context.Background(), app, time.Second)
 
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("expected %v, got %v", wantErr, err)
-	}
-	if !errors.Is(err, closeErr) {
-		t.Fatalf("expected %v, got %v", closeErr, err)
 	}
 }
 
@@ -414,13 +411,9 @@ func TestServeShutdownOnContextCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	closeCalls := 0
 	done := make(chan error, 1)
 	go func() {
-		done <- serve(ctx, app, func() error {
-			closeCalls++
-			return nil
-		}, time.Second)
+		done <- serve(ctx, app, time.Second)
 	}()
 
 	<-app.started
@@ -440,8 +433,39 @@ func TestServeShutdownOnContextCancel(t *testing.T) {
 	default:
 		t.Fatal("server was not shut down")
 	}
-	if closeCalls != 1 {
-		t.Fatalf("closeDeps calls = %d, want 1", closeCalls)
+}
+
+func isolateRunConfig(t *testing.T) {
+	t.Helper()
+	mr := miniredis.RunT(t)
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", dir)
+	oldArgs := os.Args
+	t.Cleanup(func() { os.Args = oldArgs })
+	os.Args = []string{config.AppName}
+
+	prefix := strings.ToUpper(config.AppName) + "_"
+	for _, key := range []string{
+		"CONFIG", "SERVER_ADDR", "SERVER_COMPRESS_ENABLED", "SERVER_SHUTDOWN_TIMEOUT",
+		"OTEL_ENABLED", "OTEL_SERVICE_NAME", "OTEL_PROTOCOL", "OTEL_ENDPOINT",
+		"OTEL_EXPORT_INTERVAL", "OTEL_INSECURE", "PPROF_ENABLED",
+		"REDIS_ADDR", "REDIS_PASSWORD", "REDIS_DB", "REDIS_CHANNEL_PREFIX",
+		"RUNNER_STEP_DELAY", "RUNNER_STREAM_KEY", "RUNNER_STREAM_MAXLEN",
+	} {
+		t.Setenv(prefix+key, "")
+	}
+	t.Setenv(prefix+"SERVER_ADDR", "localhost:0")
+	t.Setenv(prefix+"REDIS_ADDR", mr.Addr())
+	t.Setenv(prefix+"REDIS_CHANNEL_PREFIX", "test:")
+}
+
+func TestRunServesUntilCanceled(t *testing.T) {
+	isolateRunConfig(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if err := run(ctx); err != nil {
+		t.Fatalf("run: %v", err)
 	}
 }
 
@@ -452,7 +476,7 @@ func TestServeShutdownError(t *testing.T) {
 	defer cancel()
 
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, app, nil, time.Second) }()
+	go func() { done <- serve(ctx, app, time.Second) }()
 
 	<-app.started
 	cancel()

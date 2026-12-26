@@ -18,24 +18,31 @@ import (
 )
 
 func main() {
+	if err := run(context.Background()); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(ctx context.Context) error {
 	cfg, err := config.Load()
 	if err != nil {
 		if errors.Is(err, config.ErrHelp) {
-			return
+			return nil
 		}
-		log.Fatalf("config: %v", err)
+		return fmt.Errorf("config: %w", err)
 	}
 
 	logStartup(cfg)
 
-	app, closeDeps, err := newApp(context.Background(), cfg)
+	app, closeDeps, err := newApp(ctx, cfg)
+	if closeDeps == nil {
+		closeDeps = func() error { return nil }
+	}
 	if err != nil {
-		log.Fatal(err)
+		return errors.Join(err, closeDeps())
 	}
-
-	if err := serve(context.Background(), app, closeDeps, cfg.Server.ShutdownTimeout); err != nil {
-		log.Fatal(err)
-	}
+	runErr := serve(ctx, app, cfg.Server.ShutdownTimeout)
+	return errors.Join(runErr, closeDeps())
 }
 
 func logStartup(cfg config.Config) {
@@ -72,9 +79,8 @@ type appServer interface {
 	Shutdown(context.Context) error
 }
 
-// serve runs app until it fails or ctx is canceled, then shuts it down and
-// releases dependencies.
-func serve(ctx context.Context, app appServer, closeDeps func() error, timeout time.Duration) error {
+// serve runs app until it fails or ctx is canceled, then shuts it down.
+func serve(ctx context.Context, app appServer, timeout time.Duration) error {
 	startErr := make(chan error, 1)
 	// The server outlives a canceled parent context; shutdown is handled
 	// explicitly below so the process can drain in-flight requests.
@@ -84,17 +90,12 @@ func serve(ctx context.Context, app appServer, closeDeps func() error, timeout t
 	signalCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	var runErr error
 	select {
-	case runErr = <-startErr:
+	case err := <-startErr:
+		return err
 	case <-signalCtx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), timeout)
-		runErr = app.Shutdown(shutdownCtx)
-		cancel()
+		defer cancel()
+		return app.Shutdown(shutdownCtx)
 	}
-
-	if closeDeps != nil {
-		runErr = errors.Join(runErr, closeDeps())
-	}
-	return runErr
 }
