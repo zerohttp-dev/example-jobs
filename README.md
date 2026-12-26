@@ -5,7 +5,7 @@
 
 A simulated pipeline runner built with [zerohttp](https://github.com/zerohttp-dev/zerohttp). It demonstrates the [`sse/redis`](https://github.com/zerohttp-dev/contrib) module: Redis Streams as the job event log, SSE replay after `Last-Event-ID`, and Pub/Sub fan-out across replicas.
 
-## What it shows
+## Features
 
 - Create simulated jobs, watch their logs and status live, fail them at a chosen step, and cancel them.
 - Every job has a topic (`job:<id>`) in a shared Redis Stream. First-time viewers replay the retained history, and reconnecting viewers resume from their `Last-Event-ID` without gaps.
@@ -14,17 +14,23 @@ A simulated pipeline runner built with [zerohttp](https://github.com/zerohttp-de
 - Job state and cancellation flags live in Redis, so every replica lists and cancels the same jobs.
 - The application metrics registry is backed by OpenTelemetry and shared with the broadcaster, exposing per-instance connections, replay buffer bytes, overflow counters, and publish counters.
 
+## Requirements
+
+- Go 1.27+
+- Redis 8+
+- Docker and Compose v2 for `make ui`, `make compose-up`, and `make redis-up`
+
 ## Quick start
 
 ```shell
 git clone https://github.com/zerohttp-dev/example-jobs.git
 cd example-jobs
-make stack
+make compose-up
 ```
 
 This builds the image and starts Redis, two app replicas, Caddy, and Grafana LGTM. Open <http://localhost:8080>, start a job, and watch the log panel. Caddy round-robins between the replicas. Open <http://localhost:3000> for the Grafana RED metrics dashboard and to explore logs and traces.
 
-Stop the stack with `make stack-down`.
+Stop the stack with `make compose-down`.
 
 ## Using the UI
 
@@ -62,7 +68,7 @@ curl -N -H 'Last-Event-ID: <event-id>' localhost:8080/api/jobs/<id>/events
 
 ## The stack
 
-`make stack` is a shortcut for `docker compose up --build`. It starts:
+`make compose-up` runs `docker compose up --build`. It starts:
 
 | Service | Address | Description |
 | --- | --- | --- |
@@ -74,7 +80,7 @@ curl -N -H 'Last-Event-ID: <event-id>' localhost:8080/api/jobs/<id>/events
 
 Caddy proxies to `app1:8080` and `app2:8080` with `flush_interval -1`, so it forwards SSE events immediately instead of buffering them. Both replicas connect to the same Redis instance, but each has its own in-process workers and local SSE connections.
 
-`make stack-down` stops the containers. Redis has no volume, so job state and event history are discarded when the stack is removed. The `lgtm-data` named volume persists telemetry under `/data`; the stack is intended for local development and demos.
+`make compose-down` stops the containers. Redis has no volume, so job state and event history are discarded when the stack is removed. The `lgtm-data` named volume persists telemetry under `/data`; the stack is intended for local development and demos.
 
 To skip the container image and run the app directly on your machine, use `make ui`. It starts Redis in Docker and runs the server with `go run` on <http://localhost:8080>.
 
@@ -179,7 +185,7 @@ Then open <http://localhost:8080>. Redis stays in the background; stop it with `
 For the full two-replica setup behind Caddy, see [The stack](#the-stack):
 
 ```shell
-make stack
+make compose-up
 ```
 
 Run checks:
@@ -211,3 +217,7 @@ internal/config/         # TOML/env/flag configuration
 internal/jobs/           # worker, SSE stream, Pub/Sub, replay
 internal/store/          # Redis job state and cancellation flags
 ```
+
+## License
+
+MIT License - see [LICENSE](LICENSE) for details.
