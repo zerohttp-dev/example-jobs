@@ -9,7 +9,7 @@ require (
 	go.zerohttp.dev/config/v2 v2.0.1
 	go.zerohttp.dev/contrib/observability/otel/v2 v2.0.0
 	go.zerohttp.dev/contrib/sse/redis/v2 v2.0.0
-	go.zerohttp.dev/zerohttp/v2 v2.11.1
+	go.zerohttp.dev/zerohttp/v2 v2.12.0
 	google.golang.org/grpc v1.86.0
 )
 
